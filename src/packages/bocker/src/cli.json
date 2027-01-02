@@ -1193,6 +1193,15 @@
               "value": true
             },
             {
+              "id": "wait",
+              "long": "wait"
+            },
+            {
+              "id": "wait_timeout",
+              "long": "wait-timeout",
+              "value": true
+            },
+            {
               "id": "file",
               "long": "file",
               "short": "f",

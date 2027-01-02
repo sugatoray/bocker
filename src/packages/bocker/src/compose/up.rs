@@ -4,7 +4,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -15,6 +15,7 @@ use super::{
     attached::{self, Interrupted},
     build,
     create::Creation,
+    dependencies::{self, Awaited, Condition},
     down, dry_run,
     lifecycle::check_timeout,
     model::{Project, order},
@@ -84,6 +85,22 @@ pub struct Up {
     /// Seconds before SIGKILL when up stops or replaces a container
     #[arg(short = 't', long, allow_negative_numbers = true)]
     timeout: Option<i64>,
+    /// Wait until the containers run, or are healthy if they have a health
+    /// check; implies --detach
+    #[arg(
+        long,
+        conflicts_with_all = [
+            "abort_on_container_exit",
+            "abort_on_container_failure",
+            "exit_code_from",
+            "attach",
+            "attach_dependencies",
+        ]
+    )]
+    wait: bool,
+    /// Seconds after which --wait gives up; 0 is no limit
+    #[arg(long, value_name = "SECONDS", allow_negative_numbers = true)]
+    wait_timeout: Option<i64>,
     pub(super) services: Vec<String>,
 }
 
@@ -418,6 +435,40 @@ impl<'a> Start<'a> {
         result
     }
 
+    /// Waits until the containers run or are healthy. Those of a service that
+    /// another one waits for to complete must do that.
+    fn wait(&self, limit: Option<Duration>) -> Result<()> {
+        let services = self.loaded.project.services.values();
+        let jobs: BTreeSet<&str> = services
+            .flat_map(|config| config.depends_on.needs())
+            .filter(|need| need.condition == Some(Condition::Completed))
+            .map(|need| need.service)
+            .collect();
+        let awaited = self
+            .containers()
+            .map(|(service, container)| Awaited {
+                service: service.to_owned(),
+                container: container.to_owned(),
+                condition: if jobs.contains(service) {
+                    Condition::Completed
+                } else {
+                    Condition::Ready
+                },
+                required: true,
+            })
+            .collect();
+        let began = Instant::now();
+        let over = || limit.is_some_and(|limit| began.elapsed() >= limit);
+        match dependencies::wait(self.store, awaited, &over) {
+            Err(error) if error.is::<Interrupted>() => {
+                let seconds = limit.unwrap_or_default().as_secs();
+                let message = format!("application not healthy after {seconds}s");
+                Err(dependencies::Failed(message).into())
+            }
+            result => result,
+        }
+    }
+
     fn start(&self, step: &Step, hooks: &Hooks, created: &mut Vec<String>) -> Result<()> {
         let Self { store, loaded, .. } = self;
         let service = step.service;
@@ -610,6 +661,9 @@ impl Loaded {
 
 pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
     check_timeout(options.timeout)?;
+    let limit = u64::try_from(options.wait_timeout.unwrap_or(0))
+        .ok()
+        .context("--wait-timeout must be a non-negative integer")?;
     let scales = scale::options(&options.creation.scale)?;
     let selected = selection(&mut loaded, &options.services)?;
     loaded.project.set_replicas(&scales, &selected)?;
@@ -650,19 +704,28 @@ pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
     }
     if dry_run() {
         start.run(&Hooks::none())?;
-        if !options.detach {
+        if options.wait {
+            for (_, container) in start.containers() {
+                say(format_args!("Container {container} Healthy"));
+            }
+        } else if !options.detach {
             say(format_args!(
                 "end of 'compose up' output, interactive run is not supported in dry-run mode"
             ));
         }
         return Ok(0);
     }
-    if options.detach {
+    if options.detach || options.wait {
         start.run(&Hooks {
             cancelled: &|| false,
             starting: &|_| Ok(()),
             started: &|container, _| tell(container),
         })?;
+        // Other commands on the project needn't wait for the end.
+        drop(lock);
+        if options.wait {
+            start.wait((limit > 0).then(|| Duration::from_secs(limit)))?;
+        }
         return Ok(0);
     }
     let has = |names: &[String], service: &str| names.iter().any(|name| name == service);
