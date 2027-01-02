@@ -1147,6 +1147,8 @@ npx playwright install chromium
 | `desktop/ui.rs` | The command: the port, the one-time code and opening the browser |
 | `desktop/ui/server.rs` | The checks that every request passes, the key, and the list of the page's files |
 | `desktop/ui/api.rs` | The fixed list of actions. It writes each Engine API request itself. |
+| `desktop/ui/usage.rs`, `desktop/ui/usage.js` | The CPU and memory of the running containers. The server takes one sample of each, and the page computes the percentages from two |
+| `desktop/ui/create.rs`, `desktop/ui/create.js` | The forms for a new volume and a new network |
 | `desktop/ui/folders.rs` | The rule for the folders that a container can get |
 | `desktop/ui/upstream.rs` | The connection to the Engine API. It never starts the VM. |
 | `desktop/ui/app.js` | The page's frame, and `api`, which each section gets |

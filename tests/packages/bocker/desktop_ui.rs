@@ -747,6 +747,59 @@ fn images_volumes_and_networks_are_listed_and_deleted() {
     assert!(!named(&page));
 }
 
+#[test]
+fn creates_volumes_and_networks_from_the_forms_fields() {
+    let ui = Ui::start();
+    let page = ui.page();
+    let made = page.post(
+        "/api/volumes/create",
+        json!({ "name": "data", "DriverOpts": {"type": "none", "o": "bind", "device": "/"} }),
+    );
+    assert_eq!(made.status, 200, "{}", made.text());
+    let volume: Value = serde_json::from_str(&ui.bocker(&["volume", "inspect", "data"])).unwrap();
+    assert!(
+        volume[0]["Options"]
+            .as_object()
+            .is_none_or(|o| o.is_empty()),
+        "{volume}"
+    );
+    // Docker answers this with the old one, as if it were new.
+    let again = page.post("/api/volumes/create", json!({ "name": "data" }));
+    assert_eq!(again.status, 409);
+    assert_eq!(
+        again.json()["message"],
+        "There is already a volume with the name data"
+    );
+
+    let form = json!({
+        "name": "shop", "subnet": "10.77.0.0/24", "gateway": "10.77.0.9", "internal": true,
+    });
+    let made = page.post("/api/networks/create", form.clone());
+    assert_eq!(made.status, 200, "{}", made.text());
+    let network: Value = serde_json::from_str(&ui.bocker(&["network", "inspect", "shop"])).unwrap();
+    assert_eq!(network[0]["Internal"], true);
+    assert_eq!(
+        network[0]["IPAM"]["Config"][0],
+        json!({ "Subnet": "10.77.0.0/24", "Gateway": "10.77.0.9" })
+    );
+    assert_eq!(page.post("/api/networks/create", form).status, 409);
+    let plain = json!({ "name": "plain", "subnet": "", "gateway": " ", "internal": false });
+    let made = page.post("/api/networks/create", plain);
+    assert_eq!(made.status, 200, "{}", made.text());
+
+    for (kind, form) in [
+        ("volumes", json!({ "name": "../a" })),
+        ("volumes", json!({})),
+        ("networks", json!({ "name": "a b" })),
+        ("networks", json!({ "name": "net", "subnet": 5 })),
+        ("networks", json!({ "name": "net", "subnet": "10.0.0" })),
+        ("networks", json!({ "name": "net", "gateway": "10.0.0.1" })),
+    ] {
+        let refused = page.post(&format!("/api/{kind}/create"), form.clone());
+        assert_eq!(refused.status, 400, "{kind} {form}: {}", refused.text());
+    }
+}
+
 /// A container gets only the folders the form names, and the whole home
 /// folder only with a separate yes, whatever sends the request.
 #[test]
@@ -1293,6 +1346,22 @@ fn shows_another_engine_and_survives_its_answers() {
                     "application/vnd.docker.raw-stream",
                     "plain output\n",
                 ),
+                "/containers/json" => (
+                    "200 OK",
+                    "application/json",
+                    r#"[{"Id":"busy"},{"Id":"old"},{"Id":"../x"}]"#,
+                ),
+                // Like an engine in a VM, which can be older than this program.
+                "/containers/old/stats?stream=0&one-shot=1" => (
+                    "404 Not Found",
+                    "application/json",
+                    r#"{"message":"page not found"}"#,
+                ),
+                "/containers/busy/stats?stream=0&one-shot=1" => (
+                    "200 OK",
+                    "application/json",
+                    r#"{"cpu_stats":{"cpu_usage":{"total_usage":7},"system_cpu_usage":90,"online_cpus":4},"memory_stats":{"usage":50,"limit":200,"stats":{"inactive_file":20}}}"#,
+                ),
                 "/volumes" => ("200 OK", "text/html", "<script>1</script>"),
                 "/containers/create?name=web" => {
                     sender.send(sent).unwrap();
@@ -1313,6 +1382,11 @@ fn shows_another_engine_and_survives_its_answers() {
     let page = ui.page();
     assert_eq!(page.get("/api/containers").json()[0]["Id"], "far");
     assert_eq!(page.get("/api/logs?id=a").text(), "plain output\n");
+    // The page computes the rest from two of these.
+    assert_eq!(
+        page.get("/api/usage").json(),
+        json!({ "busy": { "cpu": 7, "system": 90, "cpus": 4, "memory": 30, "limit": 200 } })
+    );
     // Stopped already, which is what the user wanted.
     let stopped = page.post("/api/containers/stop", json!({ "id": "a" }));
     assert_eq!((stopped.status, stopped.json()), (200, json!({})));

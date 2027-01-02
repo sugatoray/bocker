@@ -696,10 +696,23 @@ def walk(page, address, bocker, user, screenshots):
 
     # Volumes, networks and images.
     go("Volumes")
+    button("Create a volume").click()
+    dialog.get_by_label("Name").fill("cache")
+    shot("create-volume")
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    button("Delete cache").click()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
     button("Delete data").click()
     dialog.get_by_role("button", name="Delete", exact=True).click()
     expect(page.get_by_text("No volumes yet")).to_be_visible()
     go("Networks")
+    button("Create a network").click()
+    dialog.get_by_label("Name").fill("private")
+    dialog.get_by_label("Subnet (optional)").fill("10.77.0.0/24")
+    shot("create-network")
+    readable(page, screenshots, "create-network")
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(page.get_by_role("cell", name="10.77.0.0/24")).to_be_visible()
     button("Delete shop").click()
     dialog.get_by_role("button", name="Delete", exact=True).click()
     expect(button("Delete shop")).to_have_count(0)
@@ -827,6 +840,7 @@ class Answers:
             "/api/events": self.held.append,
             "/api/info": {"ServerVersion": "1", "NCPU": 2, "MemTotal": 2_000_000_000, "OperatingSystem": "Linux"},
             "/api/containers": [],
+            "/api/usage": {},
             "/api/images": [],
             "/api/volumes": {"Volumes": []},
             "/api/networks": [],
@@ -1071,6 +1085,90 @@ def part_networks(page, api):
     expect(page.get_by_role("button", name="Delete shop")).to_be_visible()
     # Bocker makes this one itself.
     expect(page.get_by_role("button", name="Delete bridge")).to_have_count(0)
+
+
+def part_create(page, api):
+    """Volumes and networks come from forms, and a refusal stays in the form."""
+    dialog = page.get_by_role("dialog")
+    create = dialog.get_by_role("button", name="Create", exact=True)
+    show(page, "volumes")
+    page.get_by_role("button", name="Create a volume").click()
+    create.click()
+    assert not api.posted("/api/volumes/create"), "a volume needs a name"
+    dialog.get_by_label("Name").fill(" data ")
+    api["/api/volumes/create"] = (409, {"message": "There is already a volume with the name data"})
+    create.click()
+    expect(dialog.get_by_role("alert")).to_have_text("There is already a volume with the name data")
+    expect(create).to_be_enabled()
+    api["/api/volumes/create"] = {"Name": "data"}
+    api["/api/volumes"] = {"Volumes": [{"Name": "data", "Driver": "local"}]}
+    create.click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("cell", name="local")).to_be_visible()
+    assert api.posted("/api/volumes/create") == [{"name": "data"}] * 2
+
+    show(page, "networks")
+    page.get_by_role("button", name="Create a network").click()
+    dialog.get_by_label("Name").fill("shop")
+    dialog.get_by_label("Subnet (optional)").fill("10.77.0.0/24")
+    dialog.get_by_label("Gateway (optional)").fill("10.77.0.9")
+    dialog.get_by_label("No access to the internet").check()
+    api["/api/networks/create"] = {"Id": "1"}
+    api["/api/networks"] = [{"Name": "shop", "Driver": "bridge"}]
+    create.click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("button", name="Delete shop")).to_be_visible()
+    form = {"name": "shop", "subnet": "10.77.0.0/24", "gateway": "10.77.0.9", "internal": True}
+    assert api.posted("/api/networks/create") == [form]
+
+
+def part_usage(page, api):
+    """The CPU and memory of running containers, from two samples and then again and again."""
+    web = CONTAINER["Id"]
+    sample = {"cpu": 0, "system": 0, "cpus": 4, "memory": 12_000_000, "limit": 2_000_000_000}
+
+    def usage(route):
+        sample["cpu"] += 5
+        sample["system"] += 100
+        route.fulfill(json={web: sample})
+
+    api["/api/usage"] = usage
+    stopped = {**CONTAINER, "Id": "b" * 64, "Names": ["/old"], "State": "exited", "Status": "Exited", "Ports": []}
+    api["/api/containers"] = [CONTAINER, stopped]
+    show(page, "containers")
+    row = page.get_by_role("row", name="shop-web-1")
+    expect(row.locator(".usage")).to_have_text("20.0%12 MB")
+    expect(page.get_by_role("row", name="old").locator(".usage")).to_have_text("")
+    # It follows without a new table, so the keyboard stays where it is.
+    page.evaluate("document.querySelector('.usage').closest('table').mark = true")
+    sample["memory"] = 340_000_000
+    expect(row.locator(".usage")).to_have_text("20.0%340 MB")
+    assert page.evaluate("document.querySelector('.usage').closest('table').mark")
+    # A new table has the last numbers at once.
+    api["/api/usage"] = (500, {"message": "no"})
+    api["/api/containers"] = [{**CONTAINER, "Status": "Up 3 minutes"}]
+    api.refresh()
+    expect(page.get_by_text("Up 3 minutes")).to_be_visible()
+    expect(row.locator(".usage")).to_have_text("20.0%340 MB")
+
+    # One container has them beside its state, with its own limit.
+    details = {
+        "Id": web,
+        "Name": "/shop-web-1",
+        "State": {"Status": "running", "StartedAt": "1"},
+        "HostConfig": {"Memory": 512_000_000},
+    }
+    api["/api/container"] = details
+    api["/api/logs"] = ""
+    api["/api/usage"] = usage
+    page.evaluate("location.hash = '#containers/shop-web-1'")
+    expect(page.locator(".head .usage")).to_have_text("20.0% CPU, 340 MB of 512 MB memory")
+    # Nobody asks for them in another section.
+    show(page, "images")
+    expect(page.get_by_role("heading", name="Images", exact=True)).to_be_visible()
+    before = sample["cpu"]
+    page.wait_for_timeout(3500)
+    assert sample["cpu"] <= before + 5, "it still asks"
 
 
 def part_events(page, api):
@@ -1596,7 +1694,7 @@ def part_reference(page, api):
     tour.close()
 
 
-PARTS = [part_reference, part_dashboard, part_diagnostics, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_events, part_menu, part_panes, part_shell, part_session]
+PARTS = [part_reference, part_dashboard, part_diagnostics, part_containers, part_log, part_run, part_folders, part_images, part_networks, part_create, part_usage, part_events, part_menu, part_panes, part_shell, part_session]
 
 
 def check_parts(source, launch, parts=PARTS, prepare=lambda page: None):

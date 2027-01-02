@@ -65,7 +65,7 @@ function help() {
           ['l', "open a container's log"],
           ['d', 'delete, after a question'],
           ['r', 'run an image'],
-          ['n', 'run a new container'],
+          ['n', 'run a new container, or create a volume or a network'],
           ['p', 'pull an image'],
           ['x', 'start or stop the VM'],
           ['c', 'copy the report of Diagnostics'],

@@ -1,7 +1,8 @@
 // The containers of this computer: the list, and one container's log and
 // details.
 
-import { ago, button, facts, heading, keyed, live, nameOf, node, table } from './dom.js';
+import { ago, button, facts, heading, keyed, live, nameOf, node, size, table } from './dom.js';
+import { percent, sentence, watch } from './usage.js';
 
 const on = (state) => state === 'running' || state === 'paused';
 
@@ -84,6 +85,14 @@ function list(element, api) {
     error.textContent = message;
   };
 
+  // The numbers change in place, so the keyboard stays where it is.
+  function fill(cell) {
+    const now = usage.of(cell.dataset.id);
+    cell.replaceChildren(...(now ? [percent(now.cpu), node('small', {}, size(now.memory))] : []));
+    return cell;
+  }
+  const usage = watch(api, () => rows.querySelectorAll('.usage').forEach(fill));
+
   function draw() {
     const running = found.filter((container) => on(container.State)).length;
     note.textContent = `${running} running, ${found.length - running} stopped`;
@@ -102,7 +111,7 @@ function list(element, api) {
     if (!shown.length) return [node('p', { className: 'muted' }, 'No container matches this filter.')];
     return [
       table(
-        ['Name', 'Project', 'Status', 'Port', 'Actions'],
+        ['Name', 'Project', 'Status', 'CPU and memory', 'Port', 'Actions'],
         shown.map((container) => {
           const name = nameOf(container);
           return [
@@ -118,6 +127,7 @@ function list(element, api) {
             ),
             container.Labels?.['com.docker.compose.project'] ?? '',
             node('span', { className: 'state', 'data-state': container.State }, container.Status),
+            fill(node('div', { className: 'usage', 'data-id': container.Id })),
             node('div', { className: 'actions' }, ...ports(container.Ports)),
             node('div', { className: 'actions' }, ...actions(api, container.Id, name, container.State, failed)),
           ];
@@ -135,7 +145,10 @@ function list(element, api) {
       return draw();
     },
   );
-  return section.leave;
+  return () => {
+    section.leave();
+    usage.leave();
+  };
 }
 
 // Colours and cursor moves, which programs print for a terminal.
@@ -234,6 +247,12 @@ function one(element, api, id) {
   const failed = (message) => {
     error.textContent = message;
   };
+  const used = node('span', { className: 'usage' });
+  const fill = () => {
+    const now = current && usage.of(current.Id);
+    used.textContent = now ? sentence(now, current.HostConfig?.Memory) : '';
+  };
+  const usage = watch(api, fill);
   const section = live(
     head,
     api,
@@ -255,7 +274,9 @@ function one(element, api, id) {
           { className: 'state', 'data-state': state },
           state === 'exited' ? `Stopped (exit code ${container.State.ExitCode})` : state,
         ),
+        used,
       );
+      fill();
       return [
         heading(
           name,
@@ -269,6 +290,7 @@ function one(element, api, id) {
   );
   return () => {
     section.leave();
+    usage.leave();
     leave();
   };
 }

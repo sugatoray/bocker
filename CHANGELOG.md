@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `docker stats` and `docker ps -s` work through the Engine API, with the real use and sizes of Bocker's containers. On macOS and Windows, this needs the new VM image.
 - Docker tools can set more for a new container through the Engine API: the host name, annotations, kernel settings, devices, log options, a MAC address, the volumes of `-v TARGET` and of `--volumes-from`, and what a container shares with the host or with another one. Before, Bocker ignored these. On macOS and Windows, this needs the new VM image.
+- `bocker ui` shows the CPU and memory of each running container, in the list and on the container's page.
+- **Volumes** and **Networks** in `bocker ui` have a button that creates one. A network can have a subnet and a gateway of your choice, and can be closed to the internet.
 
 ### Changed
 

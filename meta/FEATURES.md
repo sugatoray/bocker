@@ -483,8 +483,8 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 `bocker ui` serves a page on `127.0.0.1` and opens it in the browser. The proposal is in [`notes/bocker-ui/`](notes/bocker-ui/PROPOSAL.md).
 
 - **Dashboard:** the opening view. It shows the state of the VM with a button to start or stop it, counts, and the running containers. Closing the page leaves the VM running.
-- **Containers:** list, filter, run, start, stop, delete, live log and details.
-- **Images:** list, pull with progress, run and delete. **Volumes and networks:** list and delete.
+- **Containers:** list, filter, run, start, stop, delete, live log and details. The list and the page of a container show its CPU and memory, as `bocker stats` measures them, every 3 seconds while you look at them.
+- **Images:** list, pull with progress, run and delete. **Volumes and networks:** list, create and delete. A new network can have a subnet and a gateway, and can be closed to the internet.
 - **Explore:** search Docker Hub, read about an image, choose a tag and pull it.
 - **My registry:** the repositories, tags and image details of the local registry, with the registry's own sign-in. Its card shows the registry's address, sets a new password for an account that exists (**Forgot it?**), has an eye in each password field that shows or hides it, and opens the steps to add an account beside the form. A setting puts that help under the button (the default), in the corner of the card or at the top of the page. Delete a tag, or copy a pull command. It finds the registry on `BOCKER_REGISTRY_PORT`, over HTTP or with [`--https`](#local-https). A registry with a certificate of your own doesn't show.
 - **Engine:** on macOS and Windows, the state, resources and forwarded ports of the Bocker VM, with start and stop. The page never starts the VM by itself.
@@ -504,7 +504,7 @@ Image commands accept Docker Hub aliases, names without `:latest`, full image ID
 - The default port is `7070`. Change it with `BOCKER_UI_PORT` or `--port`. `--forward unix:///PATH` shows another Engine API.
 - `BOCKER_HOST` can name the Bocker VM of this computer. Any other value exits 125 and says what to do, because the page would list other containers than `bocker ps`.
 - `--json` and `--exit-with-stdin` let another program start it and end it. A desktop app is [deferred](notes/bocker-ui/PROPOSAL.md#future-plan---deferred).
-- Left for later: CPU and memory, a terminal in a container, and browsing files.
+- Left for later: a terminal in a container, and browsing files.
 
 ### Local registry
 

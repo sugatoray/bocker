@@ -16,6 +16,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 mod api;
+mod create;
 mod diagnostics;
 mod folders;
 pub(crate) mod fonts;
@@ -24,6 +25,7 @@ mod shell;
 pub(crate) use shell::too_old;
 mod terminal;
 mod upstream;
+mod usage;
 
 use server::{Server, Session};
 use upstream::Upstream;
