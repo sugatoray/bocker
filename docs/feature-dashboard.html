@@ -186,7 +186,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.37.0",
       "title": "37.1 Move options out of cli.rs, and add missing command forms",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "37.1 (for 0.37.0): move the options of `run`, `create`, `exec`, `logs`, `pull` and `push` from `cli.rs` to files of their own, without a change in behavior. Then add the missing `container` and `image` forms, and `-v`."
     },
     {
@@ -1380,6 +1380,10 @@ footer a{color:var(--blue)}
       }
     ],
     "Containers and workspaces": [
+      {
+        "title": "Command groups",
+        "detail": "- `container` has all the forms of Docker, such as `container run`, `container exec` and `container logs`. `image` has them too, such as `image build` and `image load`.\n- Each form takes the same options as its short form, and does the same."
+      },
       {
         "title": "Container names and IDs",
         "detail": "- Container commands accept names, full 64-character IDs and unique prefixes. They reject ambiguous prefixes.\n- `inspect` returns the full ID in `Id` of each array entry. `ps` shows its first 12 characters.\n- `rename` and `container rename` change a name without a restart.\n  - The ID, files, logs and runtime state stay the same.\n  - The old name is available immediately."

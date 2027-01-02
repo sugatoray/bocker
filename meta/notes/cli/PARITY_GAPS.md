@@ -39,9 +39,6 @@ These are also by design, by the maintainer's answers:
 
 | Command | Missing | Item |
 | --- | --- | --- |
-| `bocker` | `-v` for the version (Bocker has `-V`) | 37.1 |
-| `container` | `create`, `run`, `exec`, `logs`, `port` | 37.1 |
-| `image` | `build`, `load` | 37.1 |
 | `exec` | `-d`, `-e`, `--env-file`, `-w`, `--privileged`, `--detach-keys` | 37.2 |
 | `logs` | `-n`/`--tail`, `--since`, `--until`, `-t`, `--details` | 37.3 |
 | `network inspect`, `volume inspect` | `-f`/`--format`. `network inspect` also `-v` | 37.4 |
