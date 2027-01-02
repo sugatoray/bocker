@@ -2,19 +2,19 @@
 
 ## Current state · 2 January 2027
 
-**0.36.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.36.0) for the VM images, all from commit `7ef4319`. The stack #280, #282, #284, #286, #289, #291 and the release [#294](https://github.com/sugatoray/bocker/pull/294) are merged. A problem in it needs 0.37.0.
+**0.37.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.37.0) for the VM images, all from commit `0dc0207`. Its acceptance test on real computers has not run yet.
 
-**Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed from start to end with 0.36.0 from npm, after the release, on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1. It covered steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM, and all 23 results were `PASS`. The first start took 3.2 seconds.
+**0.38.0 is prepared, and not published.** All its pull requests are squashed into `master`: #343, #337, #341, #347, #349, #351, #308, #313, #318, #323, #328, #340, #345, #307 and #400. Only the release, [#415](https://github.com/sugatoray/bocker/pull/415), is left. After its merge, the user runs **Bocker VM image release** on `master` with the draft release, and then **Bocker npm publish** with the ID of that run, as in [PUBLISH](../../meta/PUBLISH.md#running-it).
 
-**0.37.0 is merged, and not published yet.** All 13 pull requests, #293 to [#378](https://github.com/sugatoray/bocker/pull/378), are squashed into `master` at `0dc0207`, which has exactly the files of the tested commit `d3be8bb`. The CI and a VM image run passed on that commit, but the run made no draft release. So the VM images need a run on `master` with the draft, and then the npm packages. The user starts both.
+**Next:** 0.39.0 (Compose) and 0.40.0 (Engine API, images and `bocker ui`) are open as stacks of pull requests. Separate sessions build them, by the [roadmap](../../meta/notes/cli/ROADMAP.md).
 
-**0.38.0 is prepared on top of it, and not published.** Each pull request has the one before it as its base: #343, #337, #341, #347, #349, #351, #308, #313, #318, #323, #328, #340, #345, #307, #400, and last the release. They began on #335, without #367 and #378, so each conflicts in the changelogs, `PLAN.md`, `MAINTAINERS.md` and the CLI tour. The user squashes the stack. Each branch needs an update after the squash before it: see the last lesson in [WISDOM](WISDOM.md). The release branch contains 0.37.0 and every pull request of 0.38.0, so one CI run on it covers all.
+**Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) last passed with 0.36.0 from npm, on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1. It covered steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM, and all 23 results were `PASS`. The first start took 3.2 seconds.
 
 **What 0.38.0 brings:** items 38.1 to 38.11 of the roadmap: namespaces and kernel settings, devices, `--volumes-from`, log drivers and limits, more network options, heredocs and more of `COPY`, `ADD` and `build`, Docker's table for `images`, and a container's end that is recorded also when its client was killed. **What can break builds and scripts** is first in the changelog again. The most important one is `.dockerignore`: a pattern without `**/` is for the top folder only, so a file with secrets in a subfolder can get into an image.
 
 **What 0.37.0 brings:** the everyday commands of Docker parity, items 37.1 to 37.8 of the [roadmap](../../meta/notes/cli/ROADMAP.md): all options of `exec` and `logs`, more of `run` and `create`, templates as in Docker, Docker's exit statuses, IDs from `run -d` and `create`, and names of two words. Several `label` filters must all match, so `docker compose exec` no longer enters the container of another service. In `bocker ui`: the CLI reference, the version, Diagnostics, and a start with `BOCKER_HOST` set. In the repository: a Git hook that checks the formatting.
 
-**What can break scripts** is first in the changelog, with the mark **Breaking**: exit statuses, the ID from `run -d` and `create`, `-h` after `run` as the host name, Ctrl+C in a plain `run`, which waits for the container, and the refusal of `-it` without a terminal.
+**What can break scripts in 0.37.0** is first in the changelog, with the mark **Breaking**: exit statuses, the ID from `run -d` and `create`, `-h` after `run` as the host name, Ctrl+C in a plain `run`, which waits for the container, and the refusal of `-it` without a terminal.
 
 **Docker parity, from 0.38.0:** [`meta/notes/cli/`](../../meta/notes/cli/README.md) has the gaps, the roadmap and the user's answers. Four questions are open (H5, H6, H7, and H10 after 0.38.0). Separate sessions build the items.
 
@@ -25,14 +25,12 @@
 - **Release branch on Linux.** The release build prints `bocker 0.38.0`. 888 Rust tests of the engine build passed as a regular user in a Cloud session (one more is ignored). 67 unit tests of the client, 153 npm and 343 Python tests passed. The four that build or boot a VM image were skipped. Clippy for both builds, the formatters, Biome, and the browser checks of `bocker ui` in Chromium passed.
 - **Acceptance step 30.** All of its Mac commands ran on Linux with the real youki, and gave what the guide expects. The Windows commands of step 27 were not run.
 - **Banners and CLI tour.** The launcher's banner was drawn again, and the tour was recorded with real containers.
-- **Not run on this commit:** `cargo deny`, hosted CI, the VM images, macOS and Windows.
+- **Hosted runs.** The [desktop CI](https://github.com/sugatoray/bocker/actions/runs/53237121169), with macOS and Windows, and the [VM image run](https://github.com/sugatoray/bocker/actions/runs/53238864967) passed on `59b1e7d`. Its files are those of #415, except for later changes to the notes. Neither ran on the user's own computers.
 
 ## Verification of 0.37.0
 
-- **Release branch on Linux.** The build prints `bocker 0.37.0`. 774 of 775 Rust tests of the engine build passed as a regular user in a Cloud session (one more is ignored). `events_follow_a_running_containers_networks` failed, and then passed in 4 of 5 repeats: it fails at random, and item 38.9 repairs it. 67 unit tests of the client, 153 npm and 343 Python tests passed. The four that build or boot a VM image were skipped. Clippy for both builds, the formatters and Biome passed.
-- **Acceptance step 29.** All of its Mac commands ran on Linux with the real youki, and gave what the guide expects. The Windows commands were not run. Its blocks for labels and `docker compose` ran on Linux with and without the fix of #378: without it, `exec api` entered the container of `db`.
-- **Banners and CLI tour.** Only the launcher's banner shows a version, and it was drawn again. The tour was recorded with real containers and youki 0.8.0. Three statuses in `sessions.yaml` changed with item 37.6.
-- **Not run on this commit:** the browser checks, `cargo deny`, hosted CI, the VM images, macOS and Windows. The hosted run on #330 passed on macOS and Windows, and failed in WebKit, which #330 then fixed.
+- The desktop CI and the VM image run passed on `d3be8bb`, and `master` at `0dc0207` had exactly its files. The release was built from there.
+- All Mac commands of acceptance step 29 ran on Linux with the real youki. The Windows commands were not run.
 
 ## Left to test on real computers
 

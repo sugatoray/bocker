@@ -75,10 +75,10 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [x] Release Bocker 0.35.0 with VM images and all 14 npm packages, with provenance. The rest of native acceptance is the UAT ticket below.
 - [x] Prepare Bocker 0.36.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide, in [#294](https://github.com/sugatoray/bocker/pull/294).
 - [x] Release Bocker 0.36.0 with VM images and all 14 npm packages, with provenance. The Mac script passed with the published packages; the rest of native acceptance is the UAT ticket below.
-- [x] Prepare Bocker 0.37.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide.
-- [x] Prepare Bocker 0.38.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide.
+- [x] Prepare Bocker 0.37.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide, in [#367](https://github.com/sugatoray/bocker/pull/367).
+- [x] Release Bocker 0.37.0 with VM images and all 14 npm packages, with provenance. Native acceptance is the UAT ticket below.
+- [x] Prepare Bocker 0.38.0: the version, the changelogs, the banner, the CLI tour and the acceptance guide, in [#415](https://github.com/sugatoray/bocker/pull/415).
 - [ ] Release Bocker 0.38.0 with VM images and all 14 npm packages, with provenance.
-- [ ] Release Bocker 0.37.0 with VM images and all 14 npm packages, with provenance.
 
 - [x] Check networks on the real youki: named networks, name lookup, isolation, connect, published ports and Compose ran in the VM image under QEMU in December 2026, and the guest self-test covers the main cases. Left from the list in `docs/design/networks-b2.md`: the case without `newuidmap` (`setgroups` denied) and members after `kill -9` of the holder.
 
