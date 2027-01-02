@@ -2,7 +2,7 @@
 
 ## Current state · 2 January 2027
 
-**0.39.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.39.0) for the VM images, all from commit `fd521fa`, with exactly the files that passed the hosted runs. It was not tried on a Mac or on Windows yet.
+**0.39.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.39.0) for the VM images, all from commit `fd521fa`, with exactly the files that passed the hosted runs. On the user's Mac, steps 22 (sleep), 29 and 30 passed. The Mac script and step 31 have not run with it.
 
 **0.38.0 is live** on npm for all 14 packages, with provenance, and on [GitHub](https://github.com/sugatoray/bocker/releases/tag/bocker-v0.38.0) for the VM images, all from commit `18a9166`. On the user's Mac, the first run of the scripted acceptance test failed at step 5 and passed the rest. The second run passed completely.
 
@@ -42,10 +42,10 @@
 
 ## Left to test on real computers
 
-Nothing of 0.39.0 or 0.40.0 was tried on a real Mac or Windows computer, and of 0.38.0 only steps 3 to 20, 24, 29 and 30 on a Mac. Steps 29 (Docker parity) and 30 (builds and more of `run`) passed with 0.38.0 from npm, on an Apple M3 Max with macOS 15.6.1. The steps are in the [guide](../../meta/UAT.md).
+Nothing was tried on a real Windows computer, and nothing of 0.40.0 on a Mac. On an Apple M3 Max with macOS 15.6.1, steps 3 to 20 and 24 passed with 0.38.0 from npm, steps 29 (Docker parity) and 30 (builds and more of `run`) with 0.38.0 and 0.39.0, and step 22 with 0.39.0, after 40 minutes of sleep. The steps are in the [guide](../../meta/UAT.md).
 
 1. **Mac:** the script again with 0.39.0 or later, step 31 (Compose, from 0.39.0) and step 32 (owners, platforms, the Engine API and `bocker ui`, from 0.40.0).
-2. **Mac, still open from 0.36.0:** steps 21 to 23 (a restart of the Mac, sleep, a day of use; [`uat_mac_more.sh`](../../scripts/uat_mac_more.sh) runs them, and the user put them off on 2 January 2027), step 25, step 26 (`bocker ui`, now also with the CLI reference and Diagnostics), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac.
+2. **Mac, still open from 0.36.0:** steps 21 (a restart of the Mac) and 23 (a day of use), which [`uat_mac_more.sh`](../../scripts/uat_mac_more.sh) runs, step 25, step 26 (`bocker ui`, now also with the CLI reference and Diagnostics), step 27 (the keychain), step 28 (`registry https`), an upgrade of an existing VM, and an Intel Mac.
 3. **Windows with WSL2:** all steps. The new ones are 26 (0.37.0), 27 (0.38.0), 28 (0.39.0) and 29 (0.40.0). Steps 24 and 25 are from 0.36.0.
 
 ## VM shell after an update
