@@ -181,14 +181,14 @@ s_15() {
   echo "B $(b compose exec web cat /usr/share/nginx/html/index.html)"
   echo "C $(b compose run --rm job echo one-off)"
   b compose restart web; sleep 3; echo "D $(get http://127.0.0.1:18083/)"
-  b compose stop; echo "-- ps"; b compose ps; echo "-- end"
+  b compose stop; echo "-- ps"; b compose ps -a; echo "-- end"
   ctrlc 5 bocker compose up web
   b compose down; cd ..
   echo "-- left over"; b ps -a
 }
 # After Ctrl+C, nginx stops cleanly before the prompt comes back.
 c_15() {
-  has '^A v1' && has '^B v2' && has '^C .*one-off' && has '^D v2' && [ "$(between '-- ps' '-- end' | grep -ci stopped)" -ge 2 ] &&
+  has '^A v1' && has '^B v2' && has '^C .*one-off' && has '^D v2' && [ "$(between '-- ps' '-- end' | grep -c Exited)" -ge 2 ] &&
     awk '/Gracefully stopping/{g=NR}/^web-1 exited with code 0/{x=NR}/^ended after Ctrl/{e=NR}END{exit !(g&&x&&e&&g<e&&x<e)}' "$LOG" &&
     ! sed -n '/^-- left over/,$p' "$LOG" | grep -q stack
 }
