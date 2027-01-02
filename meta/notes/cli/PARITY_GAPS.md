@@ -62,9 +62,9 @@ These stay until somebody needs them.
 
 | What happens | Docker | Bocker | Item |
 | --- | --- | --- | --- |
-| `COPY --chmod=u+x,go-r` | Works | Only octal modes | Not planned yet |
-| `COPY --from` a stage that comes later | Works | “must come before the stage that uses it” | Not planned yet |
-| `ADD` of a Git repository, `--unpack`, `--keep-git-dir` | Work | Errors | Not planned yet |
+| Stages that the target doesn't need | Skipped | Built | Not planned yet |
+| A file that its owner can't read, after `RUN chmod 000` or `COPY --chmod=000` | Works | “Permission denied” | Not planned yet |
+| `ADD` of a Git repository on macOS and Windows | Works | Needs `git` in the VM image | Not planned yet |
 | Archives with bzip2 or xz, in `ADD` and `build -` | Unpacked | `ADD` copies the file, and `build -` refuses it | Not planned yet |
 | `images` | IMAGE, ID, DISK USAGE, CONTENT SIZE, EXTRA | REFERENCE and IMAGE ID | 38.7 |
 | `run --network` more than once, and its `ip6=`, `link-local-ip=` and `driver-opt=` settings | One network for each option | One network, and errors that name the setting. Use `network connect` for more networks | None yet |

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::{
     builder::{
-        copy::Copy,
+        copy::{Copy, Reads},
         layer_cache::{LayerCache, Manifest, State, key},
         parser::{Heredoc, Instruction},
         substitution::{Words, expand_args},
@@ -30,7 +30,9 @@ use crate::{
 pub(crate) mod cache;
 pub(crate) mod context;
 mod copy;
+mod git;
 mod layer_cache;
+mod mode;
 pub(crate) mod parser;
 mod patterns;
 pub(crate) mod substitution;
@@ -1030,9 +1032,12 @@ fn attempt(
                     let copy = Copy::new(
                         &instruction,
                         &args,
-                        &context,
-                        &filter,
-                        &previous,
+                        &Reads {
+                            context: &context,
+                            ignore: &filter,
+                            stages: &previous,
+                            agent: ssh.get("default").map(PathBuf::as_path),
+                        },
                         inline,
                         stage.directory.path(),
                     )?;

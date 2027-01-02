@@ -15,9 +15,11 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{
-    Links, Stage, Stages, append_file, chown_ids, json_words,
+    Links, Stage, Stages, append_file, chown_ids, git, json_words,
     layer_cache::hash_tree,
-    layer_path, parser,
+    layer_path,
+    mode::Mode,
+    parser,
     patterns::{Patterns, clean, compile, is_pattern},
     rewrite,
 };
@@ -34,10 +36,13 @@ const LARGE_COPY: u64 = 1_000_000_000;
 struct Options {
     from: Option<String>,
     chown: Option<String>,
-    chmod: Option<u32>,
+    chmod: Option<Mode>,
     exclude: Vec<String>,
     parents: bool,
     checksum: Option<String>,
+    /// Whether archives are unpacked. Usually, only local ones are.
+    unpack: Option<bool>,
+    keep_git_dir: bool,
 }
 
 /// Where the `--flag[=value]` words at the front of `args` end.
@@ -73,20 +78,15 @@ fn options<'a>(name: &str, args: &'a str) -> Result<(Options, &'a str)> {
                 options.from = Some(stage.to_owned()).filter(|stage| !stage.is_empty())
             }
             ("--chown", Some(owner)) if !owner.is_empty() => options.chown = Some(owner.to_owned()),
-            ("--chmod", Some(mode)) => {
-                options.chmod = Some(
-                    u32::from_str_radix(mode, 8)
-                        .ok()
-                        .filter(|mode| *mode <= 0o7777)
-                        .with_context(|| format!("invalid --chmod value {mode:?}: use octal"))?,
-                )
-            }
+            ("--chmod", Some(mode)) => options.chmod = Some(Mode::parse(mode)?),
             ("--exclude", Some(pattern)) => options.exclude.push(pattern.to_owned()),
             ("--exclude", None) => bail!("missing a value on flag: --exclude"),
             ("--parents", _) if name == "COPY" => options.parents = switch()?,
             ("--checksum", Some(sum)) if name == "ADD" => {
                 options.checksum = Some(sum.to_owned()).filter(|sum| !sum.is_empty())
             }
+            ("--unpack", _) if name == "ADD" => options.unpack = Some(switch()?),
+            ("--keep-git-dir", _) if name == "ADD" => options.keep_git_dir = switch()?,
             // Bocker publishes one flattened layer, so --link changes nothing.
             ("--link", _) => {
                 switch()?;
@@ -292,8 +292,14 @@ fn is_archive(path: &Path) -> Result<bool> {
     Ok(matches!(archive.entries()?.next(), Some(Ok(_))))
 }
 
-/// Adds the entries of the archive at `source` under `destination`.
-fn unpack_into(archive: &mut tar::Builder<&File>, source: &Path, destination: &Path) -> Result<()> {
+/// Adds the entries of the archive at `source` under `destination`, and their
+/// paths to `unpacked`.
+fn unpack_into(
+    archive: &mut tar::Builder<&File>,
+    source: &Path,
+    destination: &Path,
+    unpacked: &mut BTreeSet<PathBuf>,
+) -> Result<()> {
     let mut input = tar::Archive::new(layers::decoded(File::open(source)?)?);
     for entry in input.entries()? {
         let mut entry = entry?;
@@ -302,6 +308,7 @@ fn unpack_into(archive: &mut tar::Builder<&File>, source: &Path, destination: &P
             continue;
         }
         let target = destination.join(&path);
+        unpacked.insert(layer_path(&target));
         let mut header = entry.header().clone();
         match header.entry_type() {
             tar::EntryType::Symlink => {
@@ -317,6 +324,15 @@ fn unpack_into(archive: &mut tar::Builder<&File>, source: &Path, destination: &P
         }
     }
     Ok(())
+}
+
+/// Where an instruction reads from.
+pub(super) struct Reads<'a> {
+    pub context: &'a Path,
+    pub ignore: &'a Patterns,
+    pub stages: &'a Stages,
+    /// The socket of `--ssh default`.
+    pub agent: Option<&'a Path>,
 }
 
 /// A file `ADD` downloaded, dated by `Last-Modified`, as Docker does.
@@ -364,6 +380,8 @@ pub(super) struct Copy<'a> {
     /// The stage or image of `--from`.
     from: Option<&'a Stage>,
     downloads: BTreeMap<String, Download>,
+    /// The repositories that `ADD` fetched, by source.
+    checkouts: BTreeMap<String, git::Checkout>,
     /// Files from heredocs, with their names.
     inline: Vec<(String, String)>,
     /// What each source gives, when they are in the build context.
@@ -376,9 +394,7 @@ impl<'a> Copy<'a> {
     pub fn new(
         name: &'a str,
         args: &str,
-        context: &Path,
-        ignore: &Patterns,
-        stages: &'a Stages,
+        reads: &Reads<'a>,
         inline: Vec<(String, String)>,
         temp: &Path,
     ) -> Result<Self> {
@@ -392,20 +408,45 @@ impl<'a> Copy<'a> {
             "{name} needs a source and destination"
         );
         let destination = sources.pop().unwrap();
-        let sum = options.checksum.as_deref().map(checksum).transpose()?;
-        if sum.is_some() {
+        let mut repositories = BTreeMap::new();
+        for source in &sources {
+            if let Some(repository) = git::Source::parse(source)? {
+                ensure!(name == "ADD", "source can't be a git ref for {name}");
+                let sum = options.checksum.as_deref();
+                let repository = repository.with_options(sum, options.keep_git_dir)?;
+                repositories.insert(source.clone(), repository);
+            }
+            ensure!(
+                name == "ADD" || !is_url(source),
+                "source can't be a URL for {name}"
+            );
+        }
+        if options.checksum.is_some() {
             ensure!(
                 sources.len() + inline.len() == 1,
                 "checksum can't be specified for multiple sources"
             );
             ensure!(
-                sources.iter().all(|source| is_url(source)),
-                "checksum requires HTTP(S) sources"
+                sources
+                    .iter()
+                    .all(|source| is_url(source) || repositories.contains_key(source)),
+                "checksum requires HTTP(S) or Git sources"
             );
         }
+        let mut checkouts = BTreeMap::new();
+        for (source, repository) in &repositories {
+            checkouts.insert(source.clone(), repository.fetch(temp, reads.agent)?);
+        }
+        let sum = match repositories.is_empty() {
+            true => options.checksum.as_deref().map(checksum).transpose()?,
+            false => None,
+        };
         let mut downloads = BTreeMap::new();
         if name == "ADD" {
-            for url in sources.iter().filter(|source| is_url(source)) {
+            for url in &sources {
+                if !is_url(url) || repositories.contains_key(url) {
+                    continue;
+                }
                 let download = download(url, temp)?;
                 if let Some(sum) = sum {
                     let actual = digest(File::open(download.file.path())?)?;
@@ -421,7 +462,8 @@ impl<'a> Copy<'a> {
             .from
             .as_ref()
             .map(|from| {
-                stages
+                reads
+                    .stages
                     .get(from)
                     .with_context(|| format!("unknown build stage {from}"))
             })
@@ -434,11 +476,12 @@ impl<'a> Copy<'a> {
             destination,
             from,
             downloads,
+            checkouts,
             inline,
             found: Vec::new(),
         };
         if from.is_none() {
-            copy.found = copy.find(context, Some(ignore))?;
+            copy.found = copy.find(reads.context, Some(reads.ignore))?;
         }
         Ok(copy)
     }
@@ -455,10 +498,34 @@ impl<'a> Copy<'a> {
                 if self.downloads.contains_key(source) {
                     return Ok(Vec::new());
                 }
+                if let Some(checkout) = self.checkouts.get(source) {
+                    return self.find_checkout(checkout);
+                }
                 self.find_source(base, &filter, source)
                     .with_context(|| format!("{} source {source}", self.name))
             })
             .collect()
+    }
+
+    /// The files of a repository, for which `.dockerignore` doesn't count.
+    fn find_checkout(&self, checkout: &git::Checkout) -> Result<Vec<Found>> {
+        let filter = Filter {
+            ignore: None,
+            exclude: &self.exclude,
+        };
+        let mut entries = Vec::new();
+        let entry = Entry {
+            path: checkout.path.clone(),
+            to: PathBuf::new(),
+            relative: PathBuf::new(),
+            metadata: fs::symlink_metadata(&checkout.path)?,
+        };
+        filter.walk(entry, &mut entries)?;
+        Ok(vec![Found {
+            relative: PathBuf::new(),
+            directory: true,
+            entries,
+        }])
     }
 
     fn find_source(&self, base: &Path, filter: &Filter, source: &str) -> Result<Vec<Found>> {
@@ -559,6 +626,9 @@ impl<'a> Copy<'a> {
             if found.is_empty() && !self.downloads.contains_key(source) {
                 warnings.push(format!("[Warning] {} {source} matches no files", self.name));
             }
+            if self.checkouts.contains_key(source) {
+                continue;
+            }
             for found in found {
                 for entry in found.entries.iter().filter(|e| e.metadata.is_file()) {
                     let below = entry.relative.strip_prefix(&found.relative).ok();
@@ -609,6 +679,10 @@ impl<'a> Copy<'a> {
             if let Some(download) = self.downloads.get(source) {
                 read.push(json!(digest(File::open(download.file.path())?)?));
             }
+            if let Some(checkout) = self.checkouts.get(source) {
+                read.push(checkout.key.clone());
+                continue;
+            }
             for found in found {
                 let mut files = Vec::new();
                 for entry in &found.entries {
@@ -632,6 +706,7 @@ impl<'a> Copy<'a> {
             self.options.chmod,
             self.options.exclude,
             self.options.parents,
+            self.options.unpack,
             self.sources,
             self.destination,
             cwd,
@@ -701,6 +776,9 @@ impl<'a> Copy<'a> {
         let not_directory = |target: &Path| {
             fs::symlink_metadata(root.join(target)).is_ok_and(|metadata| !metadata.is_dir())
         };
+        // What `--chmod` is not for: the files of archives, and with letters, the
+        // folders that only the destination needs.
+        let mut unchanged = BTreeSet::new();
         let file = tempfile::NamedTempFile::new_in(stage.directory.path())?;
         {
             let mut archive = tar::Builder::new(file.as_file());
@@ -722,11 +800,18 @@ impl<'a> Copy<'a> {
                 if !is_dir(&root.join(&folder)) {
                     let mut header = header(tar::EntryType::Directory, 0o755, 0);
                     archive.append_data(&mut header, &folder, std::io::empty())?;
+                    if matches!(self.options.chmod, Some(Mode::Letters(_))) {
+                        unchanged.insert(layer_path(&folder));
+                    }
                 }
             }
             for (source, found) in self.sources.iter().zip(sources) {
                 if let Some(download) = self.downloads.get(source) {
-                    // Remote archives are not unpacked.
+                    if self.options.unpack == Some(true) && is_archive(download.file.path())? {
+                        let path = download.file.path();
+                        unpack_into(&mut archive, path, &destination, &mut unchanged)?;
+                        continue;
+                    }
                     let size = download.file.as_file().metadata()?.len();
                     let mut header = header(tar::EntryType::Regular, 0o600, size);
                     header.set_mtime(download.modified);
@@ -759,8 +844,12 @@ impl<'a> Copy<'a> {
                             "unsupported {name} source {}",
                             entry.relative.display()
                         );
-                        if name == "ADD" && !found.directory && is_archive(&entry.path)? {
-                            unpack_into(&mut archive, &entry.path, &destination)?;
+                        if name == "ADD"
+                            && !found.directory
+                            && self.options.unpack != Some(false)
+                            && is_archive(&entry.path)?
+                        {
+                            unpack_into(&mut archive, &entry.path, &destination, &mut unchanged)?;
                             continue;
                         }
                         let target = place(&entry.to)?;
@@ -783,12 +872,15 @@ impl<'a> Copy<'a> {
         // Apply --chmod, and record the owner of every copied path.
         let mut copied = BTreeSet::new();
         let file = rewrite(file.path(), stage.directory.path(), |path, header| {
-            if let Some(mode) = self.options.chmod
+            if let Some(mode) = &self.options.chmod
                 && !header.entry_type().is_symlink()
+                && !unchanged.contains(&layer_path(path))
             {
+                let directory = header.entry_type().is_dir();
+                let mode = mode.of(header.mode()?, directory);
                 // The build reads the files as its own user, who can't get into
                 // a folder without the permission to search it, as root can.
-                let folder = match header.entry_type().is_dir() {
+                let folder = match directory {
                     true => 0o700 | (mode & 0o444) >> 2,
                     false => 0,
                 };

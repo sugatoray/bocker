@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker build` has more of Docker's options: `-q` prints only the image ID, `--pull` gets newer base images, `--iidfile` writes the image ID to a file, and `--add-host`, `--shm-size` and `--ulimit` set up `RUN` steps. `docker build` through Bocker's Engine API takes them too. On macOS and Windows, this needs the new VM image.
 - `bocker build -f - .` reads the Dockerfile from stdin, and `bocker build -` reads a Dockerfile or a tar archive of the build context. On macOS and Windows, this needs the new VM image.
 - A Dockerfile can have an ignore file of its own: `bocker build -f web.Dockerfile .` uses `web.Dockerfile.dockerignore` in place of `.dockerignore`. On macOS and Windows, this needs the new VM image.
+- `COPY` and `ADD` take `--chmod` with letters, such as `--chmod=u+x,go-w`. On macOS and Windows, this needs the new VM image.
+- `ADD` fetches Git repositories, such as `ADD https://github.com/OWNER/REPO.git#v1:docs /docs`, with `--keep-git-dir` and, for a commit ID, `--checksum`. This needs the `git` program. It doesn't work on macOS and Windows yet, because the VM image has no `git`.
+- `ADD --unpack` unpacks an archive from a URL, and `ADD --unpack=false` copies a local one as it is. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 
@@ -45,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bocker build` finds an unknown instruction before it runs anything, and takes `RUN [ -e /file ] && command` as a shell command.
 - `COPY` reads through links: `COPY --from=STAGE /lib/file` works when `/lib` is a link, a source that is a link gives the file or folder behind it, and a destination that is a link to a folder stays a link.
 - `COPY --chmod=644` of a folder no longer fails.
+- `ADD --chmod` no longer changes the files that it unpacks from an archive, as in Docker.
 
 ## [0.37.0] - 2027-01-01
 
