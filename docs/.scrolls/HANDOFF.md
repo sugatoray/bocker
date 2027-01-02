@@ -6,6 +6,8 @@
 
 **Mac acceptance test:** the [Mac script](../../scripts/uat_mac.sh) passed from start to end with 0.36.0 from npm, after the release, on an Apple M3 Max with macOS 15.6.1 and Node.js 26.15.1. It covered steps 3 to 20 and 24 of the [guide](../../meta/UAT.md) with a new VM, and all 23 results were `PASS`. The first start took 3.2 seconds.
 
+**Docker parity, for 0.37.0 to 0.40.0:** Docker's CLI and Bocker's were compared option by option and by running both. [`meta/notes/cli/`](../../meta/notes/cli/README.md) has the gaps, the [roadmap](../../meta/notes/cli/ROADMAP.md) and the user's answers. Four questions are open (H5, H6, H7, and H10 after 0.38.0). Separate sessions build the items.
+
 **What 0.36.0 brings:** five themes with high contrast and sliders, a VM shell that matches the page, a menu that folds, a new sign-in for My registry with a password reset, logins in the system's credential store, optional HTTPS on localhost, and `bocker build` with mostly empty files and a warning before large copies.
 
 **For 0.37.0:** the Git hook that checks the formatting ([#293](https://github.com/sugatoray/bocker/pull/293)).
@@ -51,5 +53,5 @@ The second of the two PRs from "Both, keychain first". `src/local_https/` holds 
 
 - Keep the native acceptance tickets in [PLAN](PLAN.md) open until the user confirms the results. Windows console input, Docker tools through WSL2 and Windows on Arm still need native checks.
 - Check the Linux arm64 build on hardware, rootless BuildKit on a cgroup v2 host and socket activation on a host with user systemd. The `detach_keys_end_attach_without_a_terminal` test can leave a container and monitor behind.
-- Review youki 0.9.0 and RootlessKit 3.x together for a later VM build. The maintainer handles `gh actions-lock`. Decisions remain open on the cargo-deny exceptions, Engine API TLS, saved exec sessions and using BuildKit for `bocker build`.
+- Review youki 0.9.0 and RootlessKit 3.x together for a later VM build. The maintainer handles `gh actions-lock`. Decisions remain open on the cargo-deny exceptions and using BuildKit for `bocker build`.
 - ECR Public rate limits prevented verification of its layer CDN. Regional endpoints for Kubernetes and MCR can vary. Keep the cloud environment and its YAML in sync when adding hosts.
