@@ -389,6 +389,12 @@ footer a{color:var(--blue)}
     },
     {
       "area": "Docker parity 0.40.0",
+      "title": "40.6 Read files of other container users",
+      "status": "Implemented",
+      "detail": "40.6 (for 0.40.0): `export`, `diff`, `commit` and `cp` read the files of other container users, in a user namespace, as `rm` does."
+    },
+    {
+      "area": "Docker parity 0.40.0",
       "title": "40.1 Engine API: stats and sizes",
       "status": "Implemented",
       "detail": "40.1 (for 0.40.0): Engine API: `/containers/{id}/stats`, and `size` in the container list, so that `docker stats` and `docker ps -s` work."
@@ -416,12 +422,6 @@ footer a{color:var(--blue)}
       "title": "40.5 Keep whole multi-platform images",
       "status": "Implemented",
       "detail": "40.5 (for 0.40.0): keep a whole multi-platform index under one name: `images --tree`, `save`, `load` and `push`."
-    },
-    {
-      "area": "Docker parity 0.40.0",
-      "title": "40.6 Read files of other container users",
-      "status": "Remaining",
-      "detail": "40.6 (for 0.40.0): `export`, `diff`, `commit` and `cp` read the files of other container users, in a user namespace, as `rm` does."
     },
     {
       "area": "Docker parity 0.40.0",
@@ -1602,7 +1602,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Copy files",
-        "detail": "`cp` and `container cp` copy files and directories between the host and the stored root filesystem of a container. They support tar streams on stdin and stdout, symlinks and hard links. They keep ownership within the rootless mapping."
+        "detail": "`cp` and `container cp` copy files and directories between the host and the stored root filesystem of a container. They support tar streams on stdin and stdout, symlinks and hard links. They keep ownership within the rootless mapping.\n\n`cp`, `export`, `diff` and `commit` also open files that belong to other users of the container. What `cp` writes to the host belongs to you, and what it writes to the container belongs to the container's root. With `-a`, files that go to the container keep their owners."
       },
       {
         "title": "Export",

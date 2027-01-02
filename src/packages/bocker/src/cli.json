@@ -4350,7 +4350,7 @@
       ]
     },
     {
-      "name": "internal-remove-tree",
+      "name": "internal-as-container-root",
       "options": [
         {
           "id": "help",
@@ -4360,7 +4360,10 @@
       ],
       "positionals": [
         {
-          "id": "path"
+          "id": "caller"
+        },
+        {
+          "id": "task"
         }
       ]
     },
@@ -9490,7 +9493,7 @@
           "name": "internal-port-proxy"
         },
         {
-          "name": "internal-remove-tree"
+          "name": "internal-as-container-root"
         },
         {
           "name": "internal-update-files"

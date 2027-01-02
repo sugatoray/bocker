@@ -949,6 +949,8 @@ On an interactive TTY, press Ctrl+P and then Ctrl+Q. The container continues to 
 
 `cp` and `container cp` copy files and directories between the host and the stored root filesystem of a container. They support tar streams on stdin and stdout, symlinks and hard links. They keep ownership within the rootless mapping.
 
+`cp`, `export`, `diff` and `commit` also open files that belong to other users of the container. What `cp` writes to the host belongs to you, and what it writes to the container belongs to the container's root. With `-a`, files that go to the container keep their owners.
+
 ### Export
 
 `export` and `container export` archive the stored root filesystem to stdout, or atomically through `--output`. The archive includes writable changes, and does not include external mounts.

@@ -1705,9 +1705,25 @@ fn sizes_and_prune_skip_folders_that_the_container_locked() {
     let size = output(cli(&home, &["ps", "-a", "--format", "{{.Size}}"]));
     assert!(size.starts_with("5B "), "{size}");
     output(cli(&home, &["system", "df"]));
-    // A listing or an archive with missing files would be wrong, so these fail.
-    assert!(!cli(&home, &["diff", "locked"]).status.success());
-    assert!(!cli(&home, &["commit", "locked", "copy:1"]).status.success());
+    // A listing or an archive with missing files would be wrong. So these have
+    // all files as root of a user namespace, and fail where there is none.
+    let namespaces = Command::new("unshare").args(["-U", "true"]).output();
+    let namespaces = namespaces.unwrap().status.success();
+    let changes = cli(&home, &["diff", "locked"]);
+    let image = cli(&home, &["commit", "locked", "copy:1"]);
+    assert_eq!(changes.status.success(), namespaces);
+    assert_eq!(image.status.success(), namespaces);
+    if namespaces {
+        assert_eq!(
+            output(changes),
+            "A /closed\nA /closed/file\nA /listed\nA /listed/file\nA /open\n"
+        );
+        output(cli(&home, &["create", "--name", "copy", "copy:1"]));
+        for path in ["closed", "listed"] {
+            let archive = cli(&home, &["cp", &format!("copy:/{path}/file"), "-"]);
+            assert!(String::from_utf8_lossy(&archive.stdout).contains("hidden"));
+        }
+    }
     output(cli(&home, &["container", "prune", "-f"]));
     assert!(!home.join("containers/locked").exists());
 }

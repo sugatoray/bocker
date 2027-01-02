@@ -431,16 +431,15 @@ fn archive_entry(
     header.set_mode(source.metadata.mode() & 0o7777);
     let uid = unsafe { libc::geteuid() };
     let gid = unsafe { libc::getegid() };
-    header.set_uid(if source.metadata.uid() == uid {
-        0
-    } else {
-        65534
-    });
-    header.set_gid(if source.metadata.gid() == gid {
-        0
-    } else {
-        65534
-    });
+    // Root of a user namespace sees the owners as the container does.
+    let all_users = uid == 0;
+    let owner = |id: u32, own: u32| match id {
+        id if all_users => id.into(),
+        id if id == own => 0,
+        _ => 65534,
+    };
+    header.set_uid(owner(source.metadata.uid(), uid));
+    header.set_gid(owner(source.metadata.gid(), gid));
 
     if source.is_dir() {
         archive.append_data(&mut header, path, io::empty())?;

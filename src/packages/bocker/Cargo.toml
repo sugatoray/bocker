@@ -123,6 +123,10 @@ name = "container_cleanup"
 path = "../../../tests/packages/bocker/container_cleanup.rs"
 
 [[test]]
+name = "container_owners"
+path = "../../../tests/packages/bocker/container_owners.rs"
+
+[[test]]
 name = "container_names"
 path = "../../../tests/packages/bocker/container_names.rs"
 
