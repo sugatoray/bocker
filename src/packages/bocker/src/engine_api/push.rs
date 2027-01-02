@@ -14,7 +14,7 @@ use super::write::{bad, parse_body};
 use super::{ApiError, Outcome, Query, Reply, percent_decode};
 use crate::bridge::http::Request;
 use crate::registry::auth::Credentials;
-use crate::registry::{LoginRefused, PushEvent, push_image_with, try_login};
+use crate::registry::{LoginRefused, PushEvent, local_tags, push_image_with, try_login};
 
 /// Routes `/auth` and pushes, or None for other paths.
 pub(super) fn route(
@@ -101,25 +101,8 @@ fn tags_to_push(root: &Path, name: &str, tag: Option<&str>) -> Result<Vec<String
             Vec::new()
         });
     }
-    let Ok(wanted) = crate::image::reference::Reference::parse(name) else {
-        return Ok(Vec::new());
-    };
-    let mut tags = Vec::new();
-    for key in index.tags.keys() {
-        let Ok(reference) = crate::image::reference::Reference::parse(key) else {
-            continue;
-        };
-        if reference.registry == wanted.registry
-            && reference.repository == wanted.repository
-            && !reference.name.contains('@')
-            && let Some((_, tag)) = reference.name.rsplit_once(':')
-            && !tags.iter().any(|known| known == tag)
-        {
-            tags.push(tag.to_owned());
-        }
-    }
-    tags.sort();
-    Ok(tags)
+    let repository = crate::image::reference::Reference::parse(name);
+    Ok(repository.map_or_else(|_| Vec::new(), |repository| local_tags(&index, &repository)))
 }
 
 /// `POST /images/{name}/push`
@@ -153,6 +136,7 @@ fn push(root: &Path, name: &str, query: &Query, request: &Request) -> Result<Out
                 let result = push_image_with(
                     &store,
                     &format!("{name}:{tag}"),
+                    None,
                     insecure,
                     credentials.clone(),
                     &mut |event| match event {

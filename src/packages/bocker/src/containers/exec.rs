@@ -234,7 +234,8 @@ impl Store {
             let resolved = users::resolve(&bundle.join("rootfs"), text, &[])?;
             let mapped = crate::networks::wiring::mapping_spec(&bundle, &config)?;
             users::ensure_mapped(&mapped, &resolved, text)?;
-            process["user"] = resolved.process();
+            let groups = &mapped["linux"]["gidMappings"];
+            process["user"] = resolved.without_callers_groups(groups).process();
         }
         if let Some(dir) = spec.workdir.as_deref().filter(|dir| !dir.is_empty()) {
             if !dir.starts_with('/') {

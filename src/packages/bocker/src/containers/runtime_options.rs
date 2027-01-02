@@ -305,7 +305,7 @@ fn ulimit(text: &str) -> Result<Value> {
 }
 
 /// A kernel setting that each network or IPC namespace has of its own.
-fn sysctl(text: &str) -> Result<(String, String)> {
+pub(crate) fn sysctl(text: &str) -> Result<(String, String)> {
     const SETTINGS: [&str; 8] = [
         "kernel.msgmax",
         "kernel.msgmnb",

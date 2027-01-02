@@ -8,11 +8,19 @@ use clap::Args;
 use fs2::FileExt;
 
 use super::{
-    Loaded, Project,
     attached::{self, Interrupted},
-    await_dependencies, ensure_networks, order,
+    build,
+    model::{Project, order},
+    project::Loaded,
+    resources::ensure_networks,
+    service::await_dependencies,
 };
-use crate::{containers::Create, registry, store::Store};
+use crate::{
+    containers::Create,
+    networks::Joining,
+    registry::{self, PullPolicy},
+    store::Store,
+};
 
 #[derive(Args)]
 pub struct Up {
@@ -84,6 +92,13 @@ pub fn lock_project(store: &Store, name: &str) -> Result<fs::File> {
     Ok(file)
 }
 
+/// Stops a container that is about to be removed. Without a grace period of
+/// its own it gets a second.
+pub fn stop_soon(store: &Store, container: &str) -> Result<()> {
+    let grace = store.resolve_container(container)?.stop_timeout;
+    store.stop_or_restart(container, None, grace.or(Some(1)), false)
+}
+
 /// The services to start: `names` with their dependencies, or all.
 pub fn selection(loaded: &mut Loaded, names: &[String]) -> Result<Vec<String>> {
     loaded.project.activate(names);
@@ -139,7 +154,7 @@ impl<'a> Start<'a> {
             let container = self.loaded.container(service);
             if self.recreate || !self.existing.contains(&container) {
                 self.loaded
-                    .prepare_image(self.store, service, self.build, Default::default())?;
+                    .prepare_image(self.store, service, self.build, None)?;
             }
         }
         Ok(())
@@ -178,7 +193,7 @@ impl<'a> Start<'a> {
         let container = loaded.container(service);
         let exists = self.existing.contains(&container);
         if exists && self.recreate {
-            store.stop(&container, Duration::from_secs(1))?;
+            stop_soon(store, &container)?;
             store.remove(&container)?;
         }
         if !exists || self.recreate {
@@ -228,24 +243,40 @@ impl Loaded {
         store: &Store,
         service: &str,
         build: bool,
-        pull: registry::PullPolicy,
+        pull: Option<registry::PullPolicy>,
     ) -> Result<()> {
         let config = &self.project.services[service];
         let image = config.image(&self.name, service);
-        if config.build.is_some() && (build || store.index()?.lookup(&image)?.is_none()) {
-            config.build(store, &self.directory, &self.name, service)?;
+        let build = build || config.always_builds();
+        let ensure = |policy| {
+            registry::ensure_image(
+                store,
+                &image,
+                policy,
+                false,
+                config.platform.as_deref(),
+                false,
+            )
+        };
+        let pull = pull.map_or_else(|| config.pull_policy(), Ok)?;
+        if config.build.is_none() {
+            return ensure(pull);
         }
-        registry::ensure_image(store, &image, pull, false, None, false)
+        // A newer image in the registry comes before a new build.
+        if matches!(pull, PullPolicy::Always) && config.image.is_some() && !build {
+            match ensure(pull) {
+                Ok(()) => return Ok(()),
+                Err(error) => eprintln!("bocker: warning: building {image} instead: {error:#}"),
+            }
+        }
+        if build || store.index()?.lookup(&image)?.is_none() {
+            self.build(store, service, &build::Options::default())?;
+        }
+        ensure(PullPolicy::Never)
     }
 
     pub fn create_options(&self, store: &Store, service: &str) -> Result<Create> {
-        self.project.services[service].create(
-            &self.name,
-            service,
-            &self.directory,
-            store,
-            &self.project.volumes,
-        )
+        self.project.services[service].create(store, self, service)
     }
 
     /// Creates a container for a service and joins it to the service's other
@@ -254,17 +285,20 @@ impl Loaded {
     pub fn create(&self, store: &Store, service: &str, options: &Create) -> Result<String> {
         let container = store.create(options, None)?;
         let joined = self.project.services[service]
-            .attachments(&self.name, service)?
+            .attachments(&self.project, service)?
             .into_iter()
             .skip(1)
             .try_for_each(|extra| {
-                let (aliases, ip) = if options.network_aliases.is_empty() {
-                    (Vec::new(), None)
-                } else {
-                    (extra.aliases, extra.ip)
+                let named = !options.network_aliases.is_empty();
+                let joining = Joining {
+                    aliases: if named { extra.aliases } else { Vec::new() },
+                    ip: extra.ip.filter(|_| named),
+                    mac: extra.mac.filter(|_| named),
+                    gw_priority: extra.gw_priority,
                 };
-                store.connect_network(&extra.network, &container, aliases, ip)
-            });
+                store.connect_network(&extra.network, &container, joining)
+            })
+            .and_then(|()| self.project.services[service].add_files(store, self, &container));
         if joined.is_err() {
             let _ = store.remove(&container);
         }

@@ -9,30 +9,36 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Value, json};
 
 use crate::{
     builder::{
-        layer_cache::{LayerCache, Manifest, State, hash_tree, key},
-        substitution::{Words, expand},
+        copy::{Copy, Reads},
+        layer_cache::{LayerCache, Manifest, State, key},
+        parser::{Heredoc, Instruction},
+        substitution::{Words, expand_args},
     },
     containers::platform,
-    image::config::{add_env, command, instructions, timestamp},
+    image::config::{add_env, command, timestamp},
     image::layers,
-    image::{reference::parse_tag, size_text},
+    image::reference::parse_tag,
+    networks::files::{build_hosts, parse_extra_host},
     registry::{self, PullPolicy},
     store::{Store, digest},
 };
 
 pub(crate) mod cache;
+pub(crate) mod context;
+mod copy;
+mod git;
 mod layer_cache;
+mod mode;
+pub(crate) mod parser;
+mod patterns;
+mod plan;
 pub(crate) mod substitution;
 
 mod run;
-
-/// The size of a `COPY` or `ADD` from the build context that gets a warning.
-const LARGE_COPY: u64 = 1_000_000_000;
 
 #[derive(Args, Default)]
 pub struct Build {
@@ -46,8 +52,13 @@ pub struct Build {
     /// Set an image label: KEY=VALUE
     #[arg(long = "label", value_name = "KEY=VALUE")]
     pub labels: Vec<String>,
+    /// Path of the Dockerfile (default: CONTEXT/Dockerfile), or - to read it
+    /// from stdin
     #[arg(short, long)]
     pub file: Option<PathBuf>,
+    /// A Dockerfile that is not in a file.
+    #[arg(skip)]
+    pub dockerfile: Option<String>,
     /// Set a build argument: KEY=VALUE, or KEY to take its value from the
     /// environment
     #[arg(long = "build-arg", value_name = "KEY=VALUE")]
@@ -58,6 +69,9 @@ pub struct Build {
     /// env=VAR
     #[arg(long = "secret", value_name = "id=ID,src=PATH")]
     pub secrets: Vec<String>,
+    /// Secrets by ID, beside those of `secrets`.
+    #[arg(skip)]
+    pub secret_values: BTreeMap<String, Vec<u8>>,
     /// Give `RUN --mount=type=ssh` an SSH agent: default (SSH_AUTH_SOCK) or
     /// ID=SOCKET
     #[arg(long, value_name = "default|ID=SOCKET")]
@@ -65,7 +79,73 @@ pub struct Build {
     /// Run every step again instead of using the results of earlier builds
     #[arg(long)]
     pub no_cache: bool,
+    /// Ask the registry for a newer version of every image that the build uses
+    #[arg(long)]
+    pub pull: bool,
+    /// Print only the image ID. The output of a step is shown if it fails
+    #[arg(short, long)]
+    pub quiet: bool,
+    /// Write the image ID to a file
+    #[arg(long, value_name = "FILE")]
+    pub iidfile: Option<PathBuf>,
+    /// Add a host-to-IP mapping to /etc/hosts in RUN steps (IP may be
+    /// host-gateway)
+    #[arg(long = "add-host", value_name = "HOST:IP")]
+    pub add_hosts: Vec<String>,
+    /// Size of /dev/shm in RUN steps
+    #[arg(long, value_name = "BYTES")]
+    pub shm_size: Option<String>,
+    /// Set a resource limit for RUN steps as TYPE=SOFT[:HARD]
+    #[arg(long = "ulimit", value_name = "TYPE=SOFT[:HARD]")]
+    pub ulimits: Vec<String>,
+    /// Folder with the files of the build, or - to read a Dockerfile or a tar
+    /// archive from stdin
     pub context: PathBuf,
+}
+
+impl Build {
+    /// The settings that `RUN` steps get from the options.
+    pub fn step_settings(&self) -> Result<run::Settings> {
+        let settings = run::Settings {
+            network: self.network.clone(),
+            hosts: self
+                .add_hosts
+                .iter()
+                .map(|host| parse_extra_host(host))
+                .collect::<Result<_>>()?,
+            // As in Docker, 0 is the usual size.
+            shm_size: self.shm_size.clone().filter(|size| size != "0"),
+            ulimits: self.ulimits.clone(),
+            quiet: self.quiet,
+        };
+        settings.runtime().validate()?;
+        Ok(settings)
+    }
+}
+
+/// The images that a build uses, which are pulled if they are missing or, with
+/// `--pull`, once in each build.
+struct Images<'a> {
+    store: &'a Store,
+    pull: bool,
+    quiet: bool,
+    pulled: RefCell<BTreeSet<String>>,
+}
+
+impl Images<'_> {
+    fn ensure(&self, image: &str) -> Result<()> {
+        let policy = match self.pull && !self.pulled.borrow().contains(image) {
+            true => PullPolicy::Always,
+            false => PullPolicy::Missing,
+        };
+        let pulled = registry::obtain_image(self.store, image, policy, false, None)
+            .with_context(|| format!("pull {image}"))?;
+        if let Some(name) = pulled.filter(|_| !self.quiet) {
+            eprintln!("Pulled {name}");
+        }
+        self.pulled.borrow_mut().insert(image.to_owned());
+        Ok(())
+    }
 }
 
 struct Stage {
@@ -168,42 +248,6 @@ fn chown_ids(root: &Path, spec: &str) -> Result<(u64, u64)> {
     Ok((user.uid.into(), gid.into()))
 }
 
-/// Options before the sources of `COPY` and `ADD`.
-#[derive(Default)]
-struct CopyOptions {
-    from: Option<String>,
-    chown: Option<String>,
-    chmod: Option<u32>,
-}
-
-/// Splits `--flag[=value]` words off the front of `COPY`/`ADD` arguments.
-fn copy_options<'a>(name: &str, mut args: &'a str) -> Result<(CopyOptions, &'a str)> {
-    let mut options = CopyOptions::default();
-    while args.starts_with("--") {
-        let (flag, rest) = args.split_once(char::is_whitespace).unwrap_or((args, ""));
-        let (key, value) = flag
-            .split_once('=')
-            .map_or((flag, None), |(key, value)| (key, Some(value)));
-        match (key, value) {
-            ("--from", Some(stage)) if name == "COPY" => options.from = Some(stage.to_owned()),
-            ("--chown", Some(owner)) if !owner.is_empty() => options.chown = Some(owner.to_owned()),
-            ("--chmod", Some(mode)) => {
-                options.chmod = Some(
-                    u32::from_str_radix(mode, 8)
-                        .ok()
-                        .filter(|mode| *mode <= 0o7777)
-                        .with_context(|| format!("invalid --chmod value {mode:?}: use octal"))?,
-                )
-            }
-            // Bocker publishes one flattened layer, so --link changes nothing.
-            ("--link", None | Some("true" | "false")) => {}
-            _ => bail!("unsupported {name} option {flag}"),
-        }
-        args = rest.trim_start();
-    }
-    Ok((options, args))
-}
-
 /// Build arguments Docker passes to `RUN` without an `ARG` instruction.
 const PROXY_ARGS: [&str; 10] = [
     "HTTP_PROXY",
@@ -254,12 +298,18 @@ fn declared_args(text: &str) -> Result<Vec<(String, Option<String>)>> {
         .collect()
 }
 
+/// The JSON form of arguments. Anything else, such as `[a-z].txt /x/`, is
+/// for the shell form.
+fn json_words(args: &str) -> Option<Vec<String>> {
+    serde_json::from_str(args).ok()
+}
+
 /// How an instruction's arguments are read after substitution, or `None`
 /// when Docker doesn't substitute in it.
 fn substitution(instruction: &str, args: &str) -> Option<Words> {
     match instruction {
         "ENV" | "LABEL" | "ARG" => Some(Words::Shell),
-        "COPY" | "ADD" | "VOLUME" if args.starts_with('[') => Some(Words::Json),
+        "COPY" | "ADD" | "VOLUME" if json_words(args).is_some() => Some(Words::Json),
         "COPY" | "ADD" => Some(Words::Shell),
         "FROM" | "WORKDIR" | "USER" | "EXPOSE" | "VOLUME" | "STOPSIGNAL" => Some(Words::Raw),
         _ => None,
@@ -368,7 +418,7 @@ impl Stage {
         run(self)?;
         let files = self.files.get_mut();
         let saved = before.and_then(|before| {
-            let after = layer_cache::manifest(&root)?;
+            let (mut after, readable) = layer_cache::readable(&root)?;
             layer_cache::write_changes(
                 &root,
                 State {
@@ -381,6 +431,7 @@ impl Stage {
                 },
                 std::io::BufWriter::new(File::create(&path)?),
             )?;
+            readable.close(&mut after)?;
             files.manifest = Some(after);
             cache.save(&step, description, &path)
         });
@@ -408,7 +459,56 @@ impl Stage {
     }
 }
 
-fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Result<Stage> {
+/// The stages of a build that are complete, and the images that `--from`
+/// took files from.
+#[derive(Default)]
+struct Stages {
+    /// In the order of the Dockerfile, with the name after `AS`. `None` for a
+    /// stage that the build doesn't need.
+    built: Vec<Option<(Option<String>, Stage)>>,
+    images: BTreeMap<String, Stage>,
+}
+
+impl Stages {
+    fn named(&self, name: &str) -> Option<&Stage> {
+        let same = |alias: &str| alias.eq_ignore_ascii_case(name);
+        self.built
+            .iter()
+            .rev()
+            .flatten()
+            .find(|(alias, _)| alias.as_deref().is_some_and(same))
+            .map(|(_, stage)| stage)
+    }
+
+    /// The stage or image of a `--from`: a name, a number or an image.
+    fn get(&self, from: &str) -> Option<&Stage> {
+        self.named(from)
+            .or_else(|| Some(&self.built.get(from.parse::<usize>().ok()?)?.as_ref()?.1))
+            .or_else(|| self.images.get(from))
+    }
+
+    /// Opens the image `from`, unless it is a stage. `later` has the names of
+    /// the stages that come after this one.
+    fn open(&mut self, images: &Images, from: &str, later: &[String]) -> Result<()> {
+        if self.get(from).is_some() {
+            return Ok(());
+        }
+        ensure!(
+            !from.chars().all(|c| c.is_ascii_digit()),
+            "invalid stage index {from}"
+        );
+        ensure!(
+            !later.iter().any(|name| name.eq_ignore_ascii_case(from)),
+            "build stage {from} must come before the stage that uses it"
+        );
+        let image = stage(images, from, self)?;
+        self.images.insert(from.to_owned(), image);
+        Ok(())
+    }
+}
+
+fn stage(images: &Images, base: &str, previous: &Stages) -> Result<Stage> {
+    let store = images.store;
     let directory = tempfile::Builder::new()
         .prefix("build-")
         .tempdir_in(&store.root)?;
@@ -426,7 +526,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         files.layers.push(Layer { path, cached });
         Ok(())
     };
-    if let Some(base) = previous.get(base) {
+    if let Some(base) = previous.named(base) {
         if base.state.is_some() {
             for layer in &base.files.borrow().layers {
                 add(&layer.path, layer.cached)?;
@@ -451,7 +551,7 @@ fn stage(store: &Store, base: &str, previous: &BTreeMap<String, Stage>) -> Resul
         state = key(&json!(["scratch", platform()]));
         json!({"os":"linux","architecture":platform(),"config": {}})
     } else {
-        registry::ensure_image(store, base, PullPolicy::Missing, false, None, false)?;
+        images.ensure(base)?;
         let _lock = store.lock()?;
         let index = store.index()?;
         let image = index.resolve(base)?;
@@ -519,6 +619,7 @@ fn snapshot(root: &Path, temp: &Path, owners: &Owners) -> Result<tempfile::Named
     let mut archive = tar::Builder::new(tempfile::NamedTempFile::new_in(temp)?);
     archive.follow_symlinks(false);
     archive.sparse(false); // `rewrite` and Docker need regular files
+    let (files, _readable) = layer_cache::readable(root)?;
     let mut links = Links::new();
     let mut pending = vec![PathBuf::from(".")];
     while let Some(path) = pending.pop() {
@@ -548,6 +649,11 @@ fn snapshot(root: &Path, temp: &Path, owners: &Owners) -> Result<tempfile::Named
     // Every file on disk belongs to the user running the build: give each
     // entry its recorded owner, or root.
     rewrite(raw.path(), temp, |path, header| {
+        if let Some(stat) = files.get(&layer_path(path))
+            && !header.entry_type().is_symlink()
+        {
+            header.set_mode(stat.mode());
+        }
         let (uid, gid) = owners.get(&layer_path(path)).copied().unwrap_or((0, 0));
         header.set_uid(uid);
         header.set_gid(gid);
@@ -593,433 +699,6 @@ fn container_path(cwd: &str, path: &str) -> Result<PathBuf> {
     layers::safe_relative(joined.strip_prefix("/")?)
 }
 
-fn context_filter(context: &Path) -> Result<Gitignore> {
-    let mut filters = GitignoreBuilder::new(context);
-    let ignore = context.join(".dockerignore");
-    if ignore.is_file()
-        && let Some(error) = filters.add(ignore)
-    {
-        return Err(error.into());
-    }
-    Ok(filters.build()?)
-}
-
-/// The entries of a directory of the build context that `ignore` keeps, with
-/// their paths in the context.
-fn context_entries(
-    directory: &Path,
-    relative: &Path,
-    ignore: &Gitignore,
-) -> Result<Vec<(PathBuf, PathBuf)>> {
-    let mut kept = Vec::new();
-    for entry in directory.read_dir()? {
-        let entry = entry?;
-        let child = relative.join(entry.file_name());
-        if !ignore
-            .matched_path_or_any_parents(&child, entry.file_type()?.is_dir())
-            .is_ignore()
-        {
-            kept.push((entry.path(), child));
-        }
-    }
-    Ok(kept)
-}
-
-/// The size of what `COPY` reads from `source`. A file with holes, such as a
-/// disk image, counts in full, because the build reads and stores it so.
-fn context_size(source: &Path, relative: &Path, ignore: &Gitignore) -> Result<u64> {
-    let metadata = fs::symlink_metadata(source)?;
-    if !metadata.is_dir() {
-        return Ok(if metadata.is_file() {
-            metadata.len()
-        } else {
-            0
-        });
-    }
-    let mut size = 0u64;
-    for (path, child) in context_entries(source, relative, ignore)? {
-        size = size.saturating_add(context_size(&path, &child, ignore)?);
-    }
-    Ok(size)
-}
-
-fn append_tree(
-    archive: &mut tar::Builder<&File>,
-    source: &Path,
-    target: &Path,
-    relative: &Path,
-    ignore: Option<&Gitignore>,
-    links: &mut Links,
-) -> Result<()> {
-    let metadata = fs::symlink_metadata(source)?;
-    if metadata.is_dir() {
-        if !target.as_os_str().is_empty() {
-            archive.append_dir(target, source)?;
-        }
-        let mut entries = source.read_dir()?.collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            let child = relative.join(entry.file_name());
-            if ignore.is_some_and(|rules| {
-                rules
-                    .matched_path_or_any_parents(
-                        &child,
-                        entry.file_type().is_ok_and(|kind| kind.is_dir()),
-                    )
-                    .is_ignore()
-            }) {
-                continue;
-            }
-            append_tree(
-                archive,
-                &entry.path(),
-                &target.join(entry.file_name()),
-                &child,
-                ignore,
-                links,
-            )?;
-        }
-    } else {
-        ensure!(
-            metadata.is_file() || metadata.is_symlink(),
-            "unsupported COPY source {}",
-            source.display()
-        );
-        ensure!(!target.as_os_str().is_empty(), "cannot copy a file over /");
-        append_file(archive, source, &metadata, target, links)?;
-    }
-    Ok(())
-}
-
-/// Whether `path` is a tar archive, compressed or not, which `ADD` unpacks.
-fn is_archive(path: &Path) -> Result<bool> {
-    let input = layers::decoded(File::open(path)?)?;
-    let mut archive = tar::Archive::new(input);
-    Ok(matches!(archive.entries()?.next(), Some(Ok(_))))
-}
-
-/// Adds the entries of the archive at `source` under `destination`.
-fn unpack_into(archive: &mut tar::Builder<&File>, source: &Path, destination: &Path) -> Result<()> {
-    let mut input = tar::Archive::new(layers::decoded(File::open(source)?)?);
-    for entry in input.entries()? {
-        let mut entry = entry?;
-        let path = layers::safe_relative(&entry.path()?)?;
-        if path.as_os_str().is_empty() {
-            continue;
-        }
-        let target = destination.join(&path);
-        let mut header = entry.header().clone();
-        match header.entry_type() {
-            tar::EntryType::Symlink => {
-                let link = entry.link_name()?.context("symlink without a target")?;
-                archive.append_link(&mut header, &target, link)?;
-            }
-            tar::EntryType::Link => {
-                let link = entry.link_name()?.context("hard link without a target")?;
-                let link = destination.join(layers::safe_relative(&link)?);
-                archive.append_link(&mut header, &target, link)?;
-            }
-            _ => archive.append_data(&mut header, &target, &mut entry)?,
-        }
-    }
-    Ok(())
-}
-
-/// A file `ADD` downloaded, dated by `Last-Modified`, as Docker does.
-struct Download {
-    file: tempfile::NamedTempFile,
-    modified: u64,
-}
-
-fn is_url(source: &str) -> bool {
-    source.starts_with("http://") || source.starts_with("https://")
-}
-
-fn download(url: &str, temp: &Path) -> Result<Download> {
-    let parsed = url::Url::parse(url).with_context(|| format!("invalid ADD URL {url}"))?;
-    let response = crate::image::http_get(&parsed).with_context(|| format!("download {url}"))?;
-    let modified = response
-        .headers()
-        .get("last-modified")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| chrono::DateTime::parse_from_rfc2822(value).ok())
-        .map_or(0, |time| time.timestamp().max(0) as u64);
-    let mut file = tempfile::NamedTempFile::new_in(temp)?;
-    std::io::copy(&mut response.into_body().into_reader(), &mut file)?;
-    Ok(Download { file, modified })
-}
-
-/// Adds the file downloaded from `url`, mode 0600. Remote archives are not
-/// unpacked.
-fn add_url(
-    archive: &mut tar::Builder<&File>,
-    url: &str,
-    download: &Download,
-    destination: &Path,
-    directory: bool,
-) -> Result<()> {
-    let target = if directory {
-        let parsed = url::Url::parse(url)?;
-        let name = parsed
-            .path_segments()
-            .and_then(|mut segments| segments.next_back())
-            .filter(|name| !name.is_empty())
-            .with_context(|| format!("cannot determine a file name from {url}"))?;
-        destination.join(layers::safe_relative(Path::new(name))?)
-    } else {
-        destination.to_owned()
-    };
-    let mut header = tar::Header::new_gnu();
-    header.set_size(download.file.as_file().metadata()?.len());
-    header.set_mode(0o600);
-    header.set_mtime(download.modified);
-    header.set_entry_type(tar::EntryType::Regular);
-    archive.append_data(&mut header, &target, File::open(download.file.path())?)?;
-    Ok(())
-}
-
-/// A `COPY` or `ADD` instruction, with what it reads.
-struct Copy<'a> {
-    name: &'a str,
-    options: CopyOptions,
-    sources: Vec<String>,
-    destination: String,
-    context: &'a Path,
-    ignore: &'a Gitignore,
-    previous: &'a BTreeMap<String, Stage>,
-    downloads: BTreeMap<String, Download>,
-}
-
-impl<'a> Copy<'a> {
-    /// Reads the instruction, and downloads what `ADD` takes from URLs: the
-    /// cache can't tell otherwise whether it changed.
-    fn new(
-        name: &'a str,
-        args: &str,
-        context: &'a Path,
-        ignore: &'a Gitignore,
-        previous: &'a BTreeMap<String, Stage>,
-        temp: &Path,
-    ) -> Result<Self> {
-        let (options, args) = copy_options(name, args)?;
-        let mut sources: Vec<String> = if args.starts_with('[') {
-            serde_json::from_str(args)?
-        } else {
-            shell_words::split(args)?
-        };
-        ensure!(sources.len() >= 2, "{name} needs a source and destination");
-        let destination = sources.pop().unwrap();
-        let mut downloads = BTreeMap::new();
-        if name == "ADD" {
-            for url in sources.iter().filter(|source| is_url(source)) {
-                downloads.insert(url.clone(), download(url, temp)?);
-            }
-        }
-        Ok(Self {
-            name,
-            options,
-            sources,
-            destination,
-            context,
-            ignore,
-            previous,
-            downloads,
-        })
-    }
-
-    /// The stage of `--from`.
-    fn stage(&self) -> Result<Option<&Stage>> {
-        self.options
-            .from
-            .as_ref()
-            .map(|from| {
-                self.previous
-                    .get(from)
-                    .with_context(|| format!("unknown build stage {from}"))
-            })
-            .transpose()
-    }
-
-    /// A source's path in `base` and on disk, and its metadata.
-    fn source(&self, base: &Path, entry: &str) -> Result<(PathBuf, PathBuf, fs::Metadata)> {
-        let name = self.name;
-        let relative = layers::safe_relative(Path::new(entry.trim_start_matches('/')))?;
-        let source = layers::safe_parent(base, &relative, false)?;
-        let metadata =
-            fs::symlink_metadata(&source).with_context(|| format!("{name} source {entry}"))?;
-        if self.options.from.is_none() {
-            ensure!(
-                !self
-                    .ignore
-                    .matched_path_or_any_parents(&relative, metadata.is_dir())
-                    .is_ignore(),
-                "{name} source {entry} is excluded by .dockerignore"
-            );
-        }
-        Ok((relative, source, metadata))
-    }
-
-    /// A warning if the instruction reads very much from the build context,
-    /// which is often there by accident. It only looks at sizes, so it can
-    /// come before the build reads the files.
-    fn size_warning(&self, args: &str) -> Result<Option<String>> {
-        if self.options.from.is_some() {
-            return Ok(None);
-        }
-        let mut total = 0u64;
-        let mut largest = (0, PathBuf::new());
-        for entry in &self.sources {
-            if self.downloads.contains_key(entry) {
-                continue;
-            }
-            let (relative, source, metadata) = self.source(self.context, entry)?;
-            let parts = if metadata.is_dir() {
-                context_entries(&source, &relative, self.ignore)?
-            } else {
-                vec![(source, relative)]
-            };
-            for (path, relative) in parts {
-                let size = context_size(&path, &relative, self.ignore)?;
-                total = total.saturating_add(size);
-                if size > largest.0 {
-                    largest = (size, relative);
-                }
-            }
-        }
-        let (size, path) = largest;
-        Ok((total >= LARGE_COPY).then(|| {
-            format!(
-                "[Warning] {} {args} reads {} from the build context, {} {} ({}). \
-                 To leave out files that the image doesn't need, list them in .dockerignore.",
-                self.name,
-                size_text(total, true),
-                if size > total / 2 {
-                    "most of it in"
-                } else {
-                    "and the largest part is"
-                },
-                path.display(),
-                size_text(size, true),
-            )
-        }))
-    }
-
-    /// What the instruction reads, for the layer cache. `None` for a stage
-    /// that isn't cached.
-    fn inputs(&self, cwd: &str) -> Result<Option<Value>> {
-        let mut read = Vec::new();
-        if let Some(stage) = self.stage()? {
-            let Some(state) = &stage.state else {
-                return Ok(None);
-            };
-            read.push(state.clone());
-        } else {
-            for entry in &self.sources {
-                read.push(match self.downloads.get(entry) {
-                    Some(download) => digest(File::open(download.file.path())?)?,
-                    None => {
-                        let (relative, source, _) = self.source(self.context, entry)?;
-                        hash_tree(&source, &relative, Some(self.ignore))?
-                    }
-                });
-            }
-        }
-        Ok(Some(json!([
-            self.name,
-            self.options.from.is_some(),
-            self.options.chown,
-            self.options.chmod,
-            self.sources,
-            self.destination,
-            cwd,
-            read,
-        ])))
-    }
-
-    fn run(&self, stage: &mut Stage) -> Result<()> {
-        let name = self.name;
-        let add = name == "ADD";
-        let from = self.stage()?;
-        let base = match from {
-            Some(from) => from.root()?,
-            None => self.context.to_owned(),
-        };
-        let root = stage.root()?;
-        let owner = match &self.options.chown {
-            Some(spec) => chown_ids(&root, spec)?,
-            None => (0, 0),
-        };
-        let items = &self.sources;
-        let dest = &self.destination;
-        let relative = container_path(stage.cwd(), dest)?;
-        let directory = dest.ends_with('/')
-            || dest == "."
-            || fs::symlink_metadata(layers::safe_parent(&root, &relative, false)?)
-                .is_ok_and(|entry| entry.is_dir());
-        let file = tempfile::NamedTempFile::new_in(stage.directory.path())?;
-        {
-            let mut archive = tar::Builder::new(file.as_file());
-            archive.follow_symlinks(false);
-            archive.sparse(false); // as in `snapshot`
-            for entry in items {
-                if let Some(download) = self.downloads.get(entry) {
-                    ensure!(
-                        items.len() == 1 || directory,
-                        "ADD with multiple sources requires a directory destination"
-                    );
-                    add_url(&mut archive, entry, download, &relative, directory)?;
-                    continue;
-                }
-                let (rel, source, meta) = self.source(&base, entry)?;
-                if add && meta.is_file() && is_archive(&source)? {
-                    unpack_into(&mut archive, &source, &relative)?;
-                    continue;
-                }
-                let target = if directory && !meta.is_dir() {
-                    relative.join(rel.file_name().context("invalid source name")?)
-                } else {
-                    ensure!(
-                        items.len() == 1 || directory,
-                        "{name} with multiple sources requires a directory destination"
-                    );
-                    relative.clone()
-                };
-                append_tree(
-                    &mut archive,
-                    &source,
-                    &target,
-                    &rel,
-                    from.is_none().then_some(self.ignore),
-                    // Per source: the next one may replace files of this one.
-                    &mut Links::new(),
-                )?;
-            }
-            archive.finish()?;
-        }
-        // Apply --chmod, and record the owner of every copied path.
-        let mut copied = Vec::new();
-        let file = rewrite(file.path(), stage.directory.path(), |path, header| {
-            if let Some(mode) = self.options.chmod
-                && !header.entry_type().is_symlink()
-            {
-                header.set_mode(mode);
-            }
-            copied.push(layer_path(path));
-            Ok(())
-        })?;
-        layers::apply(file.path(), &root)?;
-        let owners = &mut stage.files.get_mut().owners;
-        for path in copied {
-            if owner == (0, 0) {
-                owners.remove(&path);
-            } else {
-                owners.insert(path, owner);
-            }
-        }
-        Ok(())
-    }
-}
-
 /// Makes `WORKDIR`'s directory, unless the image has it.
 fn make_directory(root: &Path, directory: &Path) -> Result<()> {
     let relative = directory.strip_prefix("/")?;
@@ -1035,27 +714,27 @@ fn make_directory(root: &Path, directory: &Path) -> Result<()> {
 }
 
 /// Runs an instruction that changes only the image's settings.
-fn step(stage: &mut Stage, instruction: &str, args: &str) -> Result<()> {
+fn step(image: &mut Value, shell: &mut Vec<String>, instruction: &str, args: &str) -> Result<()> {
     match instruction {
-        "ENV" => add_env(&mut stage.config["config"], args)?,
+        "ENV" => add_env(&mut image["config"], args)?,
         "STOPSIGNAL" => {
             crate::image::config::normalize_signal(args)?;
-            stage.config["config"]["StopSignal"] = json!(args);
+            image["config"]["StopSignal"] = json!(args);
         }
         "HEALTHCHECK" => {
-            stage.config["config"]["Healthcheck"] =
-                crate::image::config::healthcheck(args, &stage.shell)?
+            image["config"]["Healthcheck"] = crate::image::config::healthcheck(args, shell)?
         }
-        "CMD" => stage.config["config"]["Cmd"] = json!(command(args, &stage.shell)?),
-        "ENTRYPOINT" => stage.config["config"]["Entrypoint"] = json!(command(args, &stage.shell)?),
-        "SHELL" => stage.shell = serde_json::from_str(args)?,
-        "USER" => stage.config["config"]["User"] = json!(args),
-        "EXPOSE" => crate::image::config::expose(&mut stage.config["config"], args)?,
-        "VOLUME" => crate::image::config::add_volumes(&mut stage.config["config"], args)?,
+        "CMD" => image["config"]["Cmd"] = json!(command(args, shell)?),
+        "ENTRYPOINT" => image["config"]["Entrypoint"] = json!(command(args, shell)?),
+        "SHELL" => *shell = serde_json::from_str(args)?,
+        "MAINTAINER" => image["author"] = json!(args),
+        "USER" => image["config"]["User"] = json!(args),
+        "EXPOSE" => crate::image::config::expose(&mut image["config"], args)?,
+        "VOLUME" => crate::image::config::add_volumes(&mut image["config"], args)?,
         "LABEL" => {
             for label in shell_words::split(args)? {
                 let (name, value) = label.split_once('=').context("LABEL requires KEY=VALUE")?;
-                stage.config["config"]["Labels"][name] = json!(value);
+                image["config"]["Labels"][name] = json!(value);
             }
         }
         _ => bail!("unsupported Dockerfile instruction {instruction}"),
@@ -1063,11 +742,36 @@ fn step(stage: &mut Stage, instruction: &str, args: &str) -> Result<()> {
     Ok(())
 }
 
+/// The instruction in an `ONBUILD`, and its arguments.
+fn trigger(text: &str) -> Result<(String, &str)> {
+    let (trigger, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    let trigger = trigger.to_ascii_uppercase();
+    match trigger.as_str() {
+        "ONBUILD" => bail!("Chaining ONBUILD via `ONBUILD ONBUILD` isn't allowed"),
+        "FROM" | "MAINTAINER" => bail!("{trigger} isn't allowed as an ONBUILD trigger"),
+        _ => {}
+    }
+    let rest = rest.trim();
+    ensure!(!rest.is_empty(), "{trigger} requires at least one argument");
+    Ok((trigger, rest))
+}
+
 /// Builds an image and returns its first name, or its ID when untagged.
 pub fn build(store: &Store, options: &Build) -> Result<String> {
+    name(options, build_id(store, options)?)
+}
+
+/// The first name of the image that a build made, or its ID when untagged.
+pub fn name(options: &Build, id: String) -> Result<String> {
+    options.tag.first().map_or(Ok(id), |tag| parse_tag(tag))
+}
+
+/// Builds an image, with messages on stderr, and returns its ID.
+pub fn build_id(store: &Store, options: &Build) -> Result<String> {
     let mut step = String::new();
-    let id = build_with(store, options, &mut |line| {
-        if line == USING_CACHE {
+    build_with(store, options, &mut |line| {
+        if options.quiet {
+        } else if line == USING_CACHE {
             // Without the step's own output, say why there is none.
             eprintln!("Using cache: {step}");
         } else if line.starts_with("[Warning]") {
@@ -1075,11 +779,7 @@ pub fn build(store: &Store, options: &Build) -> Result<String> {
         } else {
             step = line.to_owned();
         }
-    })?;
-    match options.tag.first() {
-        Some(tag) => parse_tag(tag),
-        None => Ok(id),
-    }
+    })
 }
 
 /// Builds an image, tags it with every `tag`, and returns its ID. `step`
@@ -1090,21 +790,29 @@ pub fn build_with(
     options: &Build,
     step_line: &mut dyn FnMut(&str),
 ) -> Result<String> {
-    match attempt(store, options, !options.no_cache, step_line) {
+    let images = Images {
+        store,
+        pull: options.pull,
+        quiet: options.quiet,
+        pulled: RefCell::default(),
+    };
+    match attempt(&images, options, !options.no_cache, step_line) {
         Err(error) if !options.no_cache && error.is::<CacheDamaged>() => {
             step_line(&format!("[Warning] Building without the cache: {error:#}"));
-            attempt(store, options, false, step_line)
+            attempt(&images, options, false, step_line)
         }
         result => result,
     }
 }
 
 fn attempt(
-    store: &Store,
+    images: &Images,
     options: &Build,
     lookup: bool,
     step_line: &mut dyn FnMut(&str),
 ) -> Result<String> {
+    let store = images.store;
+    let settings = options.step_settings()?;
     let cache = LayerCache::open(&store.root, lookup)?;
     let tags = options
         .tag
@@ -1128,65 +836,133 @@ fn attempt(
         .file
         .clone()
         .unwrap_or_else(|| context.join("Dockerfile"));
-    let source = fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?;
-    let filter = context_filter(&context)?;
+    let (source, filter) = match &options.dockerfile {
+        Some(source) => (source.clone(), context::filter(&context, None)?),
+        None => (
+            fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))?,
+            context::filter(&context, Some(&file))?,
+        ),
+    };
+    ensure!(!source.trim().is_empty(), "the Dockerfile cannot be empty");
+    // A context from stdin or the Engine API is in a folder of the store, which
+    // means nothing to the user.
+    let file = match file.strip_prefix(&context) {
+        Ok(name) if options.dockerfile.is_some() || context.starts_with(&store.root) => {
+            name.to_owned()
+        }
+        _ => file,
+    };
     let build_args = parse_build_args(&options.build_args)?;
-    let secrets = run::parse_secrets(&options.secrets)?;
+    let mut secrets = run::parse_secrets(&options.secrets)?;
+    secrets.extend(options.secret_values.clone());
     let ssh = run::parse_ssh(&options.ssh)?;
     // Arguments declared before the first FROM, for FROM lines and for
     // stages that declare them again.
     let mut globals: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut consumed = BTreeSet::new();
     let mut current: Option<Stage> = None;
-    let mut previous = BTreeMap::new();
-    let mut number = 0;
+    let mut previous = Stages::default();
     let mut alias = None;
-    let mut parsed = instructions(&source)?;
-    if let Some(target) = options.target.as_deref().filter(|t| !t.is_empty()) {
-        // Keep the instructions up to the end of the target stage.
-        let mut found = false;
-        let mut end = parsed.len();
-        for (position, (_, instruction, args)) in parsed.iter().enumerate() {
-            if instruction != "FROM" {
-                continue;
-            }
-            if found {
-                end = position;
-                break;
-            }
-            let words: Vec<&str> = args.split_whitespace().collect();
-            found = words.len() == 3 && words[2].eq_ignore_ascii_case(target);
-        }
-        ensure!(found, "failed to reach build target {target} in Dockerfile");
-        parsed.truncate(end);
+    let parser::Dockerfile {
+        escape,
+        instructions: mut parsed,
+    } = parser::parse(&source)?;
+    let place = |parsed: &Instruction| {
+        let Instruction { line, name, .. } = parsed;
+        format!("{}:{line}: {name}", file.display())
+    };
+    let stages = plan::stages(&parsed, escape, &build_args, &place)?;
+    // The name of each stage, to tell a stage that comes later from an image.
+    let names: Vec<String> = stages
+        .iter()
+        .map(|stage| stage.name.clone().unwrap_or_default())
+        .collect();
+    let target = match options.target.as_deref().filter(|t| !t.is_empty()) {
+        Some(target) => plan::named(&stages, target)
+            .with_context(|| format!("failed to reach build target {target} in Dockerfile"))?,
+        None => stages
+            .len()
+            .checked_sub(1)
+            .context("Dockerfile has no FROM instruction")?,
+    };
+    for (number, stage) in stages.iter().enumerate() {
+        plan::check(stage, &stages[..number], &parsed, &place)?;
     }
+    let needed = plan::needed(&stages, target, &|stage, base| {
+        let triggers = || {
+            images.ensure(base)?;
+            let index = store.index()?;
+            Ok::<_, anyhow::Error>(index.resolve(base)?.config["config"]["OnBuild"].clone())
+        };
+        triggers().with_context(|| place(&parsed[stage.range.start]))
+    })?;
+    for (number, stage) in stages.iter().enumerate().rev() {
+        if needed.contains(&number) {
+            continue;
+        }
+        for skipped in parsed.drain(stage.range.clone()) {
+            if skipped.name == "ARG" {
+                let declared = declared_args(&skipped.args).unwrap_or_default();
+                consumed.extend(declared.into_iter().map(|(name, _)| name));
+            }
+        }
+    }
+    let mut needed = needed.into_iter();
     let total = parsed.len();
     // Instructions to run, with their step number; ONBUILD triggers from a
     // base are queued ahead of the rest without a number of their own.
     let mut queue: std::collections::VecDeque<_> = parsed
         .into_iter()
         .enumerate()
-        .map(|(position, (line, instruction, args))| (Some(position + 1), line, instruction, args))
+        .map(|(position, parsed)| (Some(position + 1), escape, parsed))
         .collect();
-    while let Some((position, line, instruction, args)) = queue.pop_front() {
+    while let Some((position, escape, parsed)) = queue.pop_front() {
         if let Some(position) = position {
-            step_line(&format!("Step {position}/{total} : {instruction} {args}"));
+            step_line(&format!("Step {position}/{total} : {}", parsed.summary()));
+        }
+        let line = parsed.line;
+        let instruction = parsed.name.clone();
+        let args = match instruction.as_str() {
+            "COPY" | "ADD" => parsed.without_heredocs(),
+            _ => parsed.args.clone(),
+        };
+        if instruction == "MAINTAINER" {
+            step_line(
+                "[Warning] MAINTAINER is deprecated. \
+                 Use LABEL org.opencontainers.image.authors=NAME instead.",
+            );
         }
         let execute = || -> Result<Vec<String>> {
+            // The options of `COPY` and `ADD` are shell words, also before a
+            // JSON array.
+            let flags = match instruction.as_str() {
+                "COPY" | "ADD" => copy::flags_end(&args),
+                _ => 0,
+            };
+            let (flags, args) = args.split_at(flags);
+            let args = args.trim_start().to_owned();
+            let flags = match current.as_ref() {
+                Some(stage) if !flags.is_empty() => {
+                    let lookup = |name: &str| stage.variable(name, &build_args);
+                    expand_args(flags, &lookup, Words::Shell, escape)? + " "
+                }
+                _ => String::new(),
+            };
             let args = match substitution(&instruction, &args) {
                 Some(words) if instruction == "FROM" || current.is_none() => {
                     let lookup = |name: &str| globals.get(name).cloned().flatten();
-                    expand(&args, &lookup, words)?
+                    expand_args(&args, &lookup, words, escape)?
                 }
                 Some(words) => {
                     let stage = current
                         .as_ref()
                         .context("Dockerfile must start with FROM")?;
                     let lookup = |name: &str| stage.variable(name, &build_args);
-                    expand(&args, &lookup, words)?
+                    expand_args(&args, &lookup, words, escape)?
                 }
-                None => args.clone(),
+                None => args,
             };
+            let args = flags + &args;
             if instruction == "ARG" {
                 for (name, default) in declared_args(&args)? {
                     consumed.insert(name.clone());
@@ -1216,19 +992,13 @@ fn attempt(
             }
             if instruction == "FROM" {
                 if let Some(stage) = current.take() {
-                    if let Some(alias) = alias.take() {
-                        previous.insert(alias, stage);
-                    } else {
-                        previous.insert((number - 1).to_string(), stage);
-                    }
+                    previous.built.push(Some((alias.take(), stage)));
                 }
-                let words = args.split_whitespace().collect::<Vec<_>>();
-                ensure!(
-                    words.len() == 1 || (words.len() == 3 && words[1].eq_ignore_ascii_case("AS")),
-                    "expected FROM image [AS stage]"
-                );
-                alias = words.get(2).map(|name| name.to_string());
-                let mut next = stage(store, words[0], &previous)?;
+                let number = needed.next().context("FROM without a stage")?;
+                previous.built.resize_with(number, || None);
+                let base;
+                (base, alias) = plan::from_words(&args)?;
+                let mut next = stage(images, &base, &previous)?;
                 // Run the base's triggers now; they do not pass on further.
                 let triggers = match next.config["config"]
                     .as_object_mut()
@@ -1241,27 +1011,13 @@ fn attempt(
                     _ => Vec::new(),
                 };
                 current = Some(next);
-                number += 1;
                 return Ok(triggers);
             } else if instruction == "ONBUILD" {
                 let stage = current
                     .as_mut()
                     .context("Dockerfile must start with FROM")?;
-                let (trigger, rest) = args
-                    .split_once(char::is_whitespace)
-                    .unwrap_or((args.as_str(), ""));
-                let trigger = trigger.to_ascii_uppercase();
-                match trigger.as_str() {
-                    "ONBUILD" => bail!("Chaining ONBUILD via `ONBUILD ONBUILD` isn't allowed"),
-                    "FROM" | "MAINTAINER" => {
-                        bail!("{trigger} isn't allowed as an ONBUILD trigger")
-                    }
-                    _ => {}
-                }
-                ensure!(
-                    !rest.trim().is_empty(),
-                    "{trigger} requires at least one argument"
-                );
+                let args = parsed.text();
+                let (trigger, rest) = trigger(&args)?;
                 let config = &mut stage.config["config"];
                 if !config["OnBuild"].is_array() {
                     config["OnBuild"] = json!([]);
@@ -1269,7 +1025,7 @@ fn attempt(
                 config["OnBuild"]
                     .as_array_mut()
                     .expect("OnBuild is an array")
-                    .push(json!(format!("{trigger} {}", rest.trim())));
+                    .push(json!(format!("{trigger} {rest}")));
                 stage.history.push(json!({
                     "created": timestamp(),
                     "created_by": format!("ONBUILD {args}"),
@@ -1279,16 +1035,35 @@ fn attempt(
                     .as_mut()
                     .context("Dockerfile must start with FROM")?;
                 if instruction == "COPY" || instruction == "ADD" {
+                    if let Some(from) = copy::from(&instruction, &args)? {
+                        previous.open(images, &from, &names[previous.built.len()..])?;
+                    }
+                    let lookup = |name: &str| stage.variable(name, &build_args);
+                    let inline = parsed
+                        .heredocs
+                        .iter()
+                        .map(|heredoc| {
+                            let Heredoc { name, expand, .. } = heredoc;
+                            let mut content = heredoc.content();
+                            if *expand {
+                                content = substitution::expand(&content, &lookup, Words::Heredoc)?;
+                            }
+                            Ok((name.clone(), content))
+                        })
+                        .collect::<Result<_>>()?;
                     let copy = Copy::new(
                         &instruction,
                         &args,
-                        &context,
-                        &filter,
-                        &previous,
+                        &Reads {
+                            context: &context,
+                            ignore: &filter,
+                            stages: &previous,
+                            agent: ssh.get("default").map(PathBuf::as_path),
+                        },
+                        inline,
                         stage.directory.path(),
                     )?;
-                    // The step itself reports what is wrong with its sources.
-                    if let Some(warning) = copy.size_warning(&args).ok().flatten() {
+                    for warning in copy.warnings(&args) {
                         step_line(&warning);
                     }
                     let inputs = copy.inputs(stage.cwd()).ok().flatten();
@@ -1299,17 +1074,18 @@ fn attempt(
                 } else if instruction == "RUN" {
                     let run_env = stage.run_env(&build_args);
                     let inputs = run::Inputs {
-                        store,
+                        images,
                         context: &context,
+                        ignore: &filter,
                         previous: &previous,
-                        network: &options.network,
+                        settings: &settings,
                         secrets: &secrets,
                         ssh: &ssh,
                     };
-                    let read = run::cache_inputs(stage, &args, &inputs).ok().flatten();
+                    let read = run::cache_inputs(stage, &parsed, &inputs).ok().flatten();
                     let description = format!("RUN {args}");
                     stage.cached_step(&cache, read, &description, step_line, |stage| {
-                        run::run(stage, &args, &inputs, &run_env)
+                        run::run(stage, &parsed, &inputs, &run_env)
                     })?;
                 } else if instruction == "WORKDIR" {
                     let directory = Path::new("/").join(container_path(stage.cwd(), &args)?);
@@ -1320,8 +1096,13 @@ fn attempt(
                     })?;
                     stage.config["config"]["WorkingDir"] = json!(directory);
                 } else {
-                    step(stage, &instruction, &args)?;
+                    step(&mut stage.config, &mut stage.shell, &instruction, &args)?;
                 }
+                let args = match instruction.as_str() {
+                    "RUN" => parsed.text(),
+                    _ if !parsed.heredocs.is_empty() => parsed.args.clone(),
+                    _ => args,
+                };
                 stage.history.push(json!({
                     "created": timestamp(),
                     "created_by": format!("{instruction} {args}"),
@@ -1339,21 +1120,21 @@ fn attempt(
                 if triggers.len() == 1 { "" } else { "s" }
             ));
             for trigger in triggers.into_iter().rev() {
-                let (name, rest) = trigger
-                    .split_once(char::is_whitespace)
-                    .unwrap_or((trigger.as_str(), ""));
+                let parser::Dockerfile {
+                    escape,
+                    instructions,
+                } = parser::parse(&trigger)
+                    .with_context(|| format!("invalid ONBUILD trigger {trigger:?}"))?;
+                let [mut trigger] = <[Instruction; 1]>::try_from(instructions)
+                    .map_err(|_| anyhow::anyhow!("ONBUILD trigger must be one instruction"))?;
+                let name = &trigger.name;
                 ensure!(
-                    !["FROM", "ONBUILD", "MAINTAINER"]
-                        .contains(&name.to_ascii_uppercase().as_str()),
+                    !["FROM", "ONBUILD", "MAINTAINER"].contains(&name.as_str()),
                     "{}:{line}: {name} isn't allowed as an ONBUILD trigger",
                     file.display()
                 );
-                queue.push_front((
-                    None,
-                    line,
-                    name.to_ascii_uppercase(),
-                    rest.trim().to_owned(),
-                ));
+                trigger.line = line;
+                queue.push_front((None, escape, trigger));
             }
         }
     }

@@ -77,4 +77,143 @@ volume="$BOCKER_HOME/volumes/workflow_work"
 [ "$(cat "$volume/_data/message")" = 'persistent' ]
 project down --volumes
 [ ! -e "$volume" ]
+# The settings that are also options of `run`, and sharing with a service.
+cat > "$temporary/app/compose.yaml" <<'COMPOSE'
+services:
+  side:
+    image: alpine:3.22
+    command: ["sh", "-c", "ps -o args; cat /dev/shm/file"]
+    network_mode: none
+    pid: "service:main"
+    ipc: "service:main"
+    depends_on: {main: {condition: service_healthy}}
+  main:
+    image: alpine:3.22
+    command: ["sh", "-c", "echo shared > /dev/shm/file; umask; hostname; ulimit -n; cat /sys/class/net/eth0/address; exec sleep 300"]
+    hostname: here
+    labels: {kind: test}
+    ipc: shareable
+    umask: 027
+    ulimits: {nofile: 300}
+    tmpfs: /scratch
+    networks: {first: {priority: 2, mac_address: "02:42:ac:11:00:0b"}, second: }
+    healthcheck:
+      test: ["CMD", "test", "-s", "/dev/shm/file"]
+      start_period: 20s
+      start_interval: 200ms
+networks: {first: , second: }
+COMPOSE
+project up -d
+[ "$(run wait workflow-side-1)" = 0 ]
+run logs workflow-side-1 | grep -Fx 'sleep 300'
+run logs workflow-side-1 | grep -Fx shared
+run logs workflow-main-1 > "$temporary/main.log"
+printf '0027\nhere\n300\n02:42:ac:11:00:0b\n' > "$temporary/expected.log"
+cmp "$temporary/expected.log" "$temporary/main.log"
+run exec workflow-main-1 grep -F ' /scratch tmpfs ' /proc/mounts
+[ "$(run ps -q --filter label=kind=test | wc -l)" -eq 1 ]
+project down
+# Volumes, networks, secrets and configs of their own.
+mkdir "$temporary/app/site"
+echo page > "$temporary/app/site/index"
+echo from-file > "$temporary/app/key.txt"
+run volume create theirs
+run network create --subnet 10.98.0.0/24 shared-net
+cat > "$temporary/app/compose.yaml" <<'COMPOSE'
+services:
+  app:
+    image: alpine:3.22
+    read_only: true
+    command:
+      - sh
+      - -c
+      - |
+        cat /run/secrets/file /run/secrets/variable /etc/app/app.conf /site/index
+        stat -c '%a %u' /run/secrets/variable /run/secrets/closed
+        touch /site/new 2>/dev/null || echo read-only
+        grep -c ' /scratch tmpfs .*size=1024k' /proc/mounts
+        ip -4 -o addr show | grep -o '10\.9[78]\.[0-9.]*/' | sort
+    networks: {own: {ipv4_address: 10.97.0.9}, shared: {ipv4_address: 10.98.0.9}}
+    volumes:
+      - {type: bind, source: ./site, target: /site, read_only: true}
+      - {type: volume, source: theirs, target: /theirs}
+      - {type: volume, source: named, target: /named}
+      - {type: tmpfs, target: /scratch, tmpfs: {size: 1m}}
+    secrets:
+      - file
+      - variable
+      - {source: variable, target: closed, mode: 0400}
+    configs: [{source: text, target: /etc/app/app.conf}]
+volumes:
+  theirs: {external: true}
+  named: {name: chosen, labels: {kind: test}}
+networks:
+  own: {name: own-net, ipam: {config: [{subnet: 10.97.0.0/24, gateway: 10.97.0.5}]}}
+  shared: {external: true, name: shared-net}
+secrets:
+  file: {file: ./key.txt}
+  variable: {environment: APP_TOKEN}
+configs:
+  text: {content: "for ${APP_NAME:-nobody}\n"}
+COMPOSE
+export APP_TOKEN='from-variable
+'
+project up -d
+[ "$(run wait workflow-app-1)" = 0 ]
+run logs workflow-app-1 > "$temporary/app.log"
+cat > "$temporary/expected.log" <<'OUTPUT'
+from-file
+from-variable
+for nobody
+page
+444 0
+400 0
+read-only
+1
+10.97.0.9/
+10.98.0.9/
+OUTPUT
+diff "$temporary/expected.log" "$temporary/app.log"
+[ "$(run volume ls -q --filter label=kind=test)" = chosen ]
+project down --volumes
+[ "$(run volume ls -q)" = theirs ]
+run network inspect shared-net > /dev/null
+if run network inspect own-net 2> /dev/null; then exit 1; fi
+run network rm shared-net
+run volume rm theirs
+# The settings of a build.
+mkdir "$temporary/app/image"
+cat > "$temporary/app/image/Dockerfile" <<'DOCKERFILE'
+FROM alpine:3.22 AS wanted
+ARG NAME=nobody
+RUN --mount=type=secret,id=variable --mount=type=secret,id=key \
+    cat /run/secrets/variable /run/secrets/key > /made; \
+    echo "$NAME" >> /made; grep -o '1.2.3.4.*' /etc/hosts >> /made; ulimit -n >> /made; \
+    df -k /dev/shm | tail -n 1 | tr -s ' ' | cut -d ' ' -f 2 >> /made
+CMD ["cat", "/made"]
+FROM wanted
+RUN false
+DOCKERFILE
+cat > "$temporary/app/compose.yaml" <<'COMPOSE'
+services:
+  app:
+    network_mode: none
+    build:
+      context: image
+      target: wanted
+      args: {NAME: }
+      secrets: [variable, {source: file, target: key}]
+      extra_hosts: {somewhere: 1.2.3.4}
+      ulimits: {nofile: 100}
+      shm_size: 2m
+      tags: ["workflow:built"]
+secrets:
+  file: {file: ./key.txt}
+  variable: {environment: APP_TOKEN}
+COMPOSE
+NAME=somebody project build app
+[ "$(project build -q --build-arg NAME=quiet)" = '' ]
+run run --rm --network none workflow:built > "$temporary/app.log"
+printf 'from-variable\nfrom-file\nquiet\n1.2.3.4\tsomewhere\n100\n2048\n' > "$temporary/expected.log"
+diff "$temporary/expected.log" "$temporary/app.log"
 echo 'Bocker build, publish, and Compose workflows passed'

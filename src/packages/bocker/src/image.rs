@@ -34,6 +34,7 @@ pub(crate) mod prune;
 pub(crate) mod reference;
 pub(crate) mod remove;
 pub(crate) mod save;
+mod table;
 
 pub(crate) fn created(image: &Image) -> Option<DateTime<FixedOffset>> {
     DateTime::parse_from_rfc3339(image.config["created"].as_str()?).ok()

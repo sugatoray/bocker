@@ -14,6 +14,11 @@ use serde_json::Value;
 
 const RUNTIME: &str = r#"#!/bin/sh
 set -eu
+# In one step, so that nobody reads half a file.
+set_state() {
+  printf '{"status":"%s"}\n' "$2" > "$root/$1/state.$$"
+  /bin/mv -f "$root/$1/state.$$" "$root/$1/state"
+}
 SHELL_COMMAND='import json, sys
 p = json.load(open(sys.argv[1]))
 sys.exit(0 if p.get("process", p)["args"][:1] == ["/bin/sh"] else 1)'
@@ -77,7 +82,7 @@ command=$1
 shift
 case "$command" in
   state) /bin/cat "$root/$1/state" ;;
-  kill) printf '{"status":"stopped"}\n' > "$root/$1/state" ;;
+  kill) set_state "$1" stopped ;;
   delete) /bin/rm -rf "$root/$1" ;;
   run)
     next=
@@ -89,13 +94,13 @@ case "$command" in
     done
     /usr/bin/python3 -c "$CHECK" "$bundle/config.json" "$bundle/rootfs" ""
     /bin/mkdir -p "$root/$name"
-    printf '{"status":"running"}\n' > "$root/$name/state"
+    set_state "$name" running
     printf '%s\n' "$$" > "$pid_file"
     if /usr/bin/python3 -c "$SHELL_COMMAND" "$bundle/config.json"; then
       set +e
       /usr/bin/python3 -c "$RUN_PROCESS" "$bundle/config.json"
       code=$?
-      printf '{"status":"stopped"}\n' > "$root/$name/state"
+      set_state "$name" stopped
       exit $code
     fi
     while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do

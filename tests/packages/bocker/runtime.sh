@@ -83,5 +83,26 @@ run rm joins shares
 test "$(run run --rm --uts host alpine:3.22 hostname)" = "$(cat /proc/sys/kernel/hostname)"
 run run --rm --pid host --ipc host alpine:3.22 test -d "/proc/$$"
 test "$(run run --rm --sysctl net.core.somaxconn=99 alpine:3.22 cat /proc/sys/net/core/somaxconn)" = 99
+# A device of the host, and the volumes of another container.
+run run --rm --device /dev/null:/dev/more/null alpine:3.22 sh -c 'test -c /dev/more/null && echo lost > /dev/more/null'
+run run --name gives -v /data alpine:3.22 sh -c 'echo given > /data/file'
+test "$(run run --rm --volumes-from gives alpine:3.22 cat /data/file)" = given
+run run --rm --volumes-from gives:ro alpine:3.22 sh -c '! touch /data/file 2>/dev/null'
+run rm -v gives
+# A limit for the kept output, and only one of the streams.
+run run -d --name limited --log-opt max-size=2k --log-opt max-file=2 alpine:3.22 seq 1 2000
+test "$(run wait limited)" = 0
+test "$(run logs limited | tail -n 1)" = 2000
+test "$(run logs limited | wc -l)" -lt 1000
+run rm limited
+test -z "$(run run --rm -a stderr alpine:3.22 echo hidden)"
+# The kernel's view of the container, read-only.
+test "$(run run --rm alpine:3.22 ls /sys/class/net)" = lo
+run run --rm alpine:3.22 sh -c 'test -e /sys/fs/cgroup/cgroup.controllers && ! touch /sys/fs/cgroup/x 2>/dev/null'
+run run --rm --network host alpine:3.22 sh -c 'test -d /sys/class/net/lo && ! mkdir /sys/fs/cgroup/x 2>/dev/null'
+run network create long
+run run --rm --network name=long,alias=one,mac-address=02:42:ac:11:00:0b alpine:3.22 \
+    sh -c 'grep -Fx 02:42:ac:11:00:0b /sys/class/net/eth0/address'
+run network rm long
 run image rm alpine:3.22
 test "$(run images | wc -l)" -eq 1

@@ -2999,6 +2999,7 @@ Server:
     const said = node("p", { className: "muted", role: "status" });
     const copy = keyed("c", button("Copy report", "primary", copyReport), "copy report");
     copy.classList.add("report-copy");
+    copy.disabled = true;
     const notice = node("div", { className: "report-notice" });
     const selected = () => {
       const selection = getSelection();
@@ -3025,6 +3026,7 @@ Server:
       answer = found;
       notice.replaceChildren(...answer.outdated ? [words(answer.outdated)] : []);
       draw4();
+      copy.disabled = false;
     }
     async function copyReport() {
       try {

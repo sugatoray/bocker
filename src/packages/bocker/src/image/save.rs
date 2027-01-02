@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     image::load,
+    image::platform::ImagePlatform,
     image::reference::normalized_name,
     store::{Image, Store},
 };
@@ -24,6 +25,10 @@ pub struct Save {
     /// Choose the output archive format
     #[arg(long, value_enum, default_value = "docker")]
     format: Format,
+    /// Save only images for these platforms (OS/ARCH[/VARIANT], separated by
+    /// commas)
+    #[arg(long, value_delimiter = ',')]
+    platform: Vec<String>,
     #[arg(required = true)]
     images: Vec<String>,
 }
@@ -57,7 +62,13 @@ pub fn append_bytes(
     Ok(())
 }
 
-fn write_archive(store: &Store, refs: &[String], format: Format, output: impl Write) -> Result<()> {
+fn write_archive(
+    store: &Store,
+    refs: &[String],
+    platforms: &[ImagePlatform<'_>],
+    format: Format,
+    output: impl Write,
+) -> Result<()> {
     let _lock = store.lock()?;
     let index = store.index()?;
 
@@ -66,6 +77,9 @@ fn write_archive(store: &Store, refs: &[String], format: Format, output: impl Wr
     for name in refs {
         let resolved = index.resolve_reference(name)?;
         let image = resolved.image;
+        if !platforms.is_empty() {
+            ImagePlatform::require(&image.config, name, platforms)?;
+        }
         let (_, tags) = selected
             .entry(&image.id)
             .or_insert_with(|| (image, BTreeSet::new()));
@@ -122,12 +136,16 @@ pub(crate) fn write_docker_archive(
     refs: &[String],
     output: impl Write,
 ) -> Result<()> {
-    write_archive(store, refs, Format::Docker, output)
+    write_archive(store, refs, &[], Format::Docker, output)
 }
 
 pub fn save(store: &Store, options: Save) -> Result<()> {
+    let platforms = options.platform.iter().filter(|name| !name.is_empty());
+    let platforms = platforms
+        .map(|name| ImagePlatform::parse(name))
+        .collect::<Result<Vec<_>>>()?;
     write_output(options.output.as_deref(), |writer| {
-        write_archive(store, &options.images, options.format, writer)
+        write_archive(store, &options.images, &platforms, options.format, writer)
     })
 }
 

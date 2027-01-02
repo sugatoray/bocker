@@ -634,7 +634,7 @@ fn machine_on_linux_needs_no_driver() {
 /// when the agent asks it to, and ignores vfkit's `Stop` (a power button), as
 /// the VM image does.
 const STAND_IN_VFKIT: &str = r#"#!/usr/bin/env python3
-import json, os, signal, socket, subprocess, sys
+import json, os, signal, socket, subprocess, sys, urllib.parse
 args = sys.argv[1:]
 with open(os.environ['STANDIN_LOG'], 'a') as log:
     log.write(json.dumps(args) + '\n')
@@ -648,6 +648,8 @@ for i, arg in enumerate(args):
         # Only connect mode creates a Unix socket for the Mac client.
         if 'connect' not in fields:
             sys.exit('expected host-to-guest vsock forwarding')
+        # vfkit 0.6.4 listens at the path as a URL has it: é becomes %C3%A9.
+        fields['socketURL'] = urllib.parse.quote(fields['socketURL'], safe="/!$&'()*+,:;=@[]%")
         if fields.get('port') == '1024':
             agent_socket = fields['socketURL']
         if fields.get('port') == '2375':
@@ -1307,6 +1309,131 @@ fn vfkit_start_refuses_a_home_folder_the_kernel_command_line_cannot_carry() {
         ),
     );
     assert!(vm.launches().is_empty());
+}
+
+/// vfkit percent-encodes the paths of its sockets, so nothing would answer
+/// where Bocker looks for the agent.
+#[test]
+fn vfkit_start_refuses_a_data_folder_that_vfkit_would_rename() {
+    let vm = Vfkit::new();
+    for name in [
+        "José",
+        "Jose\u{301}",
+        "日本",
+        "Jane Doe",
+        "a,b",
+        "50%",
+        "a#b",
+    ] {
+        let data = vm.temp.path().join(name);
+        let message = format!(
+            "the Bocker VM can't keep its files in {}: the path has a character that vfkit, which runs the VM, can't use for its sockets",
+            data.join("machine").display()
+        );
+        for mut command in [vm.command(&["start"]), vm.bare(&["images"])] {
+            let output = command
+                .env("BOCKER_HOME", &data)
+                .env("BOCKER_MACHINE_START_TIMEOUT", "2")
+                .output()
+                .unwrap();
+            fails_with(&output, &message);
+            fails_with(&output, "Set BOCKER_HOME to another folder");
+        }
+    }
+    assert!(vm.launches().is_empty());
+    // It says so before it downloads anything.
+    assert!(vm.release.requests().is_empty());
+}
+
+#[test]
+fn vfkit_start_takes_a_data_folder_with_signs_that_vfkit_keeps() {
+    let vm = Vfkit::new();
+    let data = vm.temp.path().join("a-b_c.d~e!$&'()*+:;=@[f]");
+    let start = vm
+        .command(&["start"])
+        .env("BOCKER_HOME", &data)
+        .output()
+        .unwrap();
+    let stop = vm
+        .command(&["stop"])
+        .env("BOCKER_HOME", &data)
+        .output()
+        .unwrap();
+    assert!(start.status.success(), "{}", text(&start.stderr));
+    assert!(text(&stop.stdout).contains("Bocker VM stopped"));
+}
+
+const WAITING: &str = "Waiting for another bocker command, which is starting or stopping the Bocker VM or downloading its image...\n";
+
+#[test]
+fn vfkit_stop_says_when_it_waits_for_a_start() {
+    let vm = Vfkit::new();
+    let mut start = vm
+        .command(&["start"])
+        .env("STANDIN_BOOT", "4")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    for _ in 0..200 {
+        if vm.pid().is_some() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let stop = vm.run(&["stop"]);
+    assert!(start.wait().unwrap().success());
+    assert!(stop.status.success(), "{}", text(&stop.stderr));
+    assert_eq!(text(&stop.stderr), WAITING);
+    assert_eq!(text(&stop.stdout), "Bocker VM stopped\n");
+}
+
+#[test]
+fn vfkit_stop_says_when_it_waits_for_a_download() {
+    let vm = Vfkit::new();
+    // A release server that takes the request and says nothing until the test
+    // closes the connection.
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", server.local_addr().unwrap());
+    let mut start = vm
+        .command(&["start"])
+        .env("BOCKER_VM_IMAGE_URL", url)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    server.set_nonblocking(true).unwrap();
+    let download = (0..500)
+        .find_map(|_| {
+            thread::sleep(std::time::Duration::from_millis(20));
+            server.accept().ok()
+        })
+        .expect("the start never asked for the image");
+    drop(server);
+    let mut stop = vm
+        .command(&["stop"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The message comes while the download still runs. If it never comes, the
+    // download ends after a while, and the test fails in place of hanging.
+    let ends = thread::spawn(move || {
+        thread::sleep(std::time::Duration::from_secs(5));
+        drop(download);
+    });
+    let mut said = String::new();
+    BufReader::new(stop.stderr.take().unwrap())
+        .read_line(&mut said)
+        .unwrap();
+    let still_waiting = !ends.is_finished();
+    ends.join().unwrap();
+    assert!(!start.wait().unwrap().success());
+    let output = stop.wait_with_output().unwrap();
+    assert_eq!(said, WAITING);
+    assert!(still_waiting);
+    assert!(output.status.success());
+    assert_eq!(text(&output.stdout), "Bocker VM is not running\n");
 }
 
 /// A stand-in for wsl.exe: keeps its distributions in a state file, prints

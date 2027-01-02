@@ -88,6 +88,19 @@ impl Dependencies {
         Ok(())
     }
 
+    /// Adds a service that must have started.
+    pub fn add(&mut self, service: &str) {
+        match self {
+            Self::Names(names) if names.iter().any(|name| name == service) => {}
+            Self::Names(names) => names.push(service.to_owned()),
+            Self::Options(options) => {
+                options
+                    .entry(service.to_owned())
+                    .or_insert_with(|| Some(Dependency::default()));
+            }
+        }
+    }
+
     pub fn needs(&self) -> Vec<Need<'_>> {
         match self {
             Self::Names(names) => names

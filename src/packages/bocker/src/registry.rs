@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
     time::Duration,
@@ -22,7 +22,7 @@ use crate::{
     image::platform::ImagePlatform,
     image::reference::{Reference, is_explicit_id, parse_tag, registry_url, validate_digest},
     registry::auth::{Credentials, authorization_header},
-    store::{Store, digest},
+    store::{Index, Store, digest},
 };
 
 pub(crate) mod auth;
@@ -46,8 +46,17 @@ pub struct Login {
 
 #[derive(Args)]
 pub struct Push {
+    /// Push all tags of an image to the repository
+    #[arg(short, long)]
+    all_tags: bool,
     #[arg(long)]
     insecure_registry: bool,
+    /// Push only an image for this OS/ARCH[/VARIANT]
+    #[arg(long)]
+    platform: Option<String>,
+    /// Print only the image's name
+    #[arg(short, long)]
+    quiet: bool,
     image: String,
 }
 
@@ -71,6 +80,21 @@ pub fn ensure_image(
     platform: Option<&str>,
     quiet: bool,
 ) -> Result<()> {
+    let pulled = obtain_image(store, image, policy, insecure, platform)?;
+    if let Some(name) = pulled.filter(|_| !quiet) {
+        eprintln!("Pulled {name}");
+    }
+    Ok(())
+}
+
+/// [`ensure_image`] without a message. Returns the name of a pulled image.
+pub fn obtain_image(
+    store: &Store,
+    image: &str,
+    policy: PullPolicy,
+    insecure: bool,
+    platform: Option<&str>,
+) -> Result<Option<String>> {
     let requested = platform.map(ImagePlatform::parse).transpose()?;
     let index = store.index()?;
     let mismatch = |local: &crate::store::ResolvedImage| -> Result<Option<String>> {
@@ -88,7 +112,7 @@ pub fn ensure_image(
         let local = index.resolve_reference(image)?;
         return match mismatch(&local)? {
             Some(message) => bail!(message),
-            None => Ok(()),
+            None => Ok(None),
         };
     }
     if let Some(local) = index.lookup(image)? {
@@ -97,20 +121,16 @@ pub fn ensure_image(
             // An ID that resolves locally has no remote name to pull from.
             return match mismatch {
                 Some(message) => bail!(message),
-                None => Ok(()),
+                None => Ok(None),
             };
         }
         if mismatch.is_none() && matches!(policy, PullPolicy::Missing) {
-            return Ok(());
+            return Ok(None);
         }
     } else {
         ensure!(!is_explicit_id(image), "image {image} is not loaded");
     }
-    let name = pull(store, image, insecure, platform)?;
-    if !quiet {
-        eprintln!("Pulled {name}");
-    }
-    Ok(())
+    pull(store, image, insecure, platform).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -378,6 +398,41 @@ impl Registry {
         Ok(response)
     }
 
+    /// Reads a list that can have several pages, until `page` returns false.
+    /// Returns whether that, or the end, came before the limit of pages.
+    /// `what` names the list in errors.
+    fn list<T: serde::de::DeserializeOwned>(
+        &mut self,
+        what: &str,
+        mut url: Url,
+        mut page: impl FnMut(T) -> bool,
+    ) -> Result<bool> {
+        for _ in 0..LIST_PAGES {
+            let response =
+                self.request(Method::GET, &url, Some("application/json"), Payload::Empty)?;
+            ensure!(
+                response.status().is_success(),
+                "registry {what} returned HTTP {}",
+                response.status()
+            );
+            let next = next_link(&response);
+            let content = serde_json::from_slice(&metadata(response)?)
+                .with_context(|| format!("read registry {what}"))?;
+            let more = page(content);
+            let Some(next) = next.filter(|_| more) else {
+                return Ok(true);
+            };
+            // A link can be relative to the page.
+            let target = url.join(&next)?;
+            ensure!(
+                target.origin() == self.base.origin(),
+                "registry {what} link points to a different origin"
+            );
+            url = target;
+        }
+        Ok(false)
+    }
+
     fn authenticate(&self, response: &Response<Body>) -> Result<HeaderValue> {
         let challenges: Vec<_> = response
             .headers()
@@ -545,14 +600,20 @@ struct SearchResponse {
 }
 
 #[derive(Deserialize)]
+struct TagList {
+    /// Some registries send null for a repository without tags.
+    tags: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
 struct Catalog {
     #[serde(default)]
     repositories: Vec<String>,
 }
 
 const DOCKER_HUB_INDEX: &str = "https://index.docker.io/";
-const CATALOG_PAGE: usize = 100;
-const CATALOG_PAGES: usize = 100;
+const LIST_PAGE: usize = 100;
+const LIST_PAGES: usize = 100;
 
 /// Searches a registry's v1 search API, or Docker Hub when `host` is `None`.
 /// Registries without that API are searched through their repository
@@ -593,21 +654,9 @@ fn search_catalog(registry: &mut Registry, query: &str, limit: usize) -> Result<
     registry.scope = Some("registry:catalog:*".to_owned());
     let prefix = authority(&registry.base).to_owned();
     let needle = query.to_ascii_lowercase();
-    let mut url = registry
-        .base
-        .join(&format!("v2/_catalog?n={CATALOG_PAGE}"))?;
+    let url = registry.base.join(&format!("v2/_catalog?n={LIST_PAGE}"))?;
     let mut found = Vec::new();
-    for _ in 0..CATALOG_PAGES {
-        let response =
-            registry.request(Method::GET, &url, Some("application/json"), Payload::Empty)?;
-        ensure!(
-            response.status().is_success(),
-            "registry catalog returned HTTP {}",
-            response.status()
-        );
-        let next = next_link(&response);
-        let catalog: Catalog =
-            serde_json::from_slice(&metadata(response)?).context("read registry catalog")?;
+    registry.list("catalog", url, |catalog: Catalog| {
         found.extend(
             catalog
                 .repositories
@@ -621,18 +670,46 @@ fn search_catalog(registry: &mut Registry, query: &str, limit: usize) -> Result<
                     is_automated: false,
                 }),
         );
-        let Some(next) = next.filter(|_| found.len() < limit) else {
-            break;
-        };
-        let target = registry.base.join(&next)?;
-        ensure!(
-            target.origin() == registry.base.origin(),
-            "registry catalog link points to a different origin"
-        );
-        url = target;
-    }
+        found.len() < limit
+    })?;
     found.truncate(limit);
     Ok(found)
+}
+
+/// The tags that a registry has for a repository.
+fn remote_tags(store: &Store, reference: &Reference, insecure: bool) -> Result<Vec<String>> {
+    let mut registry = Registry::new(store, reference, insecure, "pull")?;
+    let url = registry.url(&format!("tags/list?n={LIST_PAGE}"))?;
+    let mut tags = Vec::new();
+    let complete = registry.list("tag list", url, |page: TagList| {
+        tags.extend(page.tags.unwrap_or_default());
+        true
+    })?;
+    ensure!(complete, "the registry has too many tags to read them all");
+    Ok(tags)
+}
+
+/// The local tags of a repository, in order.
+pub fn local_tags(index: &Index, repository: &Reference) -> Vec<String> {
+    let tags = index.tags.keys().filter_map(|key| {
+        let tag = Reference::parse(key).ok()?;
+        (tag.registry == repository.registry
+            && tag.repository == repository.repository
+            && !tag.name.contains('@'))
+        .then_some(tag.selector)
+    });
+    // Older stores can have two spellings of one tag.
+    tags.collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+/// Reads a name for `--all-tags`, which can't have a tag or a digest.
+fn whole_repository(name: &str) -> Result<Reference> {
+    let last = name.rsplit('/').next().unwrap_or(name);
+    ensure!(
+        !last.contains([':', '@']),
+        "tag can't be used with --all-tags/-a"
+    );
+    Reference::parse(name)
 }
 
 /// Reads the target of a `Link: <...>; rel="next"` pagination header.
@@ -740,15 +817,41 @@ pub fn logout(store: &Store, registry: &str) -> Result<String> {
     Ok(authority(&base).to_owned())
 }
 
-pub fn push(store: &Store, options: Push) -> Result<(String, String)> {
-    let pushed = push_image_with(
-        store,
-        &options.image,
-        options.insecure_registry,
-        None,
-        &mut |_| {},
-    )?;
-    Ok((pushed.name, pushed.digest))
+pub fn push(store: &Store, options: &Push) -> Result<()> {
+    let platform = options.platform.as_deref();
+    let platform = platform.map(ImagePlatform::parse).transpose()?;
+    let (images, name) = if options.all_tags {
+        let repository = whole_repository(&options.image)?;
+        let tags = local_tags(&store.index()?, &repository);
+        let name = repository.repository_name();
+        ensure!(
+            !tags.is_empty(),
+            "an image does not exist locally with the tag: {name}"
+        );
+        let images = tags.iter().map(|tag| format!("{name}:{tag}")).collect();
+        (images, repository.canonical_repository())
+    } else {
+        let image = parse_tag(&options.image)?;
+        let name = Reference::parse(&image)?.canonical();
+        (vec![image], name)
+    };
+    for image in images {
+        let pushed = push_image_with(
+            store,
+            &image,
+            platform.as_ref(),
+            options.insecure_registry,
+            None,
+            &mut |_| {},
+        )?;
+        if !options.quiet {
+            println!("Pushed {} ({})", pushed.name, pushed.digest);
+        }
+    }
+    if options.quiet {
+        println!("{name}");
+    }
+    Ok(())
 }
 
 /// Progress of a push, for callers that show it.
@@ -771,11 +874,13 @@ pub struct Pushed {
     pub size: u64,
 }
 
-/// Pushes a tagged local image. `credentials`, when given, replace saved
-/// logins (as a Docker client's own login does).
+/// Pushes a tagged local image, which must be for `platform` if that is given.
+/// `credentials`, when given, replace saved logins (as a Docker client's own
+/// login does).
 pub fn push_image_with(
     store: &Store,
     image: &str,
+    platform: Option<&ImagePlatform<'_>>,
     insecure: bool,
     credentials: Option<Credentials>,
     progress: &mut dyn FnMut(PushEvent<'_>),
@@ -795,6 +900,10 @@ pub fn push_image_with(
             resolved.reference.is_some(),
             "push requires a tagged local image"
         );
+        if let Some(platform) = platform {
+            let wanted = std::slice::from_ref(platform);
+            ImagePlatform::require(&resolved.image.config, image, wanted)?;
+        }
         let (manifest, _) = load::prepare_manifest(store, resolved.image, &mut blobs)?;
         (manifest, resolved.image.id.clone())
     };
@@ -888,6 +997,27 @@ pub struct Pulled {
     pub digest: String,
     /// The image's ID.
     pub id: String,
+}
+
+/// Pulls every tag of a repository, calls `pulled` with the name of each, and
+/// returns the repository's full name. Stops at the first failure, as Docker
+/// does.
+pub fn pull_all(
+    store: &Store,
+    input: &str,
+    insecure: bool,
+    platform: Option<&str>,
+    pulled: impl Fn(&str),
+) -> Result<String> {
+    let repository = whole_repository(input)?;
+    platform.map(ImagePlatform::parse).transpose()?;
+    let name = repository.repository_name();
+    let tags = remote_tags(store, &repository, insecure)?;
+    ensure!(!tags.is_empty(), "the registry has no tags of {name}");
+    for tag in tags {
+        pulled(&pull(store, &format!("{name}:{tag}"), insecure, platform)?);
+    }
+    Ok(repository.canonical_repository())
 }
 
 pub fn pull(store: &Store, input: &str, insecure: bool, platform: Option<&str>) -> Result<String> {

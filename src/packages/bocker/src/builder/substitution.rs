@@ -5,6 +5,7 @@
 //! `STOPSIGNAL`.
 //!
 //! Nothing expands inside single quotes, and `\$` stays a literal dollar.
+//! After `# escape=` with a backtick, the backtick takes the place of `\`.
 //! The instruction's own parser runs afterwards, so each inserted value is
 //! escaped for it: as one shell word, inside a JSON string, or not at all.
 
@@ -21,10 +22,82 @@ pub enum Words {
     /// Used as it is (`FROM`, `WORKDIR`, `USER`, `EXPOSE`, `STOPSIGNAL`):
     /// `\$` becomes `$`.
     Raw,
+    /// The lines of a heredoc: quotes are ordinary characters, and `\`
+    /// before a character leaves that character.
+    Heredoc,
+}
+
+/// Expands the variables in the arguments of an instruction whose
+/// Dockerfile has the escape character `escape`.
+pub fn expand_args(
+    text: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+    words: Words,
+    escape: char,
+) -> Result<String> {
+    match words {
+        Words::Shell | Words::Json if escape != '\\' => {
+            expand(&with_backslashes(text, words, escape), lookup, words)
+        }
+        _ => expand_with(text, lookup, words, escape),
+    }
+}
+
+/// Writes shell words or JSON with another escape character as if it was
+/// `\`, which the parser that reads the text next takes. Each backslash
+/// stands for itself.
+fn with_backslashes(text: &str, words: Words, escape: char) -> String {
+    let mut out = String::new();
+    let mut quote = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let next = chars.peek().copied();
+        match c {
+            // JSON has its own escapes, and keeps them.
+            '\\' if words == Words::Json => {
+                out.push(c);
+                out.extend(chars.next());
+            }
+            '\\' if words == Words::Shell && quote != Some('\'') => out.push_str("\\\\"),
+            _ if c == escape && quote != Some('\'') => match next {
+                Some('$') if words == Words::Json => {
+                    chars.next();
+                    out.push_str("\\u0024");
+                }
+                Some(next)
+                    if words == Words::Shell
+                        && (quote.is_none() || ['"', '$', escape].contains(&next)) =>
+                {
+                    chars.next();
+                    out.push('\\');
+                    out.push(next);
+                }
+                _ => out.push(c),
+            },
+            _ => {
+                match quote {
+                    None if c == '"' || (c == '\'' && words != Words::Json) => quote = Some(c),
+                    Some(open) if open == c => quote = None,
+                    _ => {}
+                }
+                out.push(c);
+            }
+        }
+    }
+    out
 }
 
 /// Expands the variables in `text`, looking each name up with `lookup`.
 pub fn expand(text: &str, lookup: &dyn Fn(&str) -> Option<String>, words: Words) -> Result<String> {
+    expand_with(text, lookup, words, '\\')
+}
+
+fn expand_with(
+    text: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+    words: Words,
+    escape_char: char,
+) -> Result<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
     let (mut single, mut double) = (false, false);
@@ -32,10 +105,10 @@ pub fn expand(text: &str, lookup: &dyn Fn(&str) -> Option<String>, words: Words)
     while i < chars.len() {
         let c = chars[i];
         match c {
-            '\\' if !single && i + 1 < chars.len() => {
+            _ if c == escape_char && !single && i + 1 < chars.len() => {
                 let next = chars[i + 1];
-                if words == Words::Raw && next == '$' {
-                    out.push('$');
+                if words == Words::Heredoc || (words == Words::Raw && next == '$') {
+                    out.push(next);
                 } else {
                     out.push(c);
                     out.push(next);
@@ -43,6 +116,7 @@ pub fn expand(text: &str, lookup: &dyn Fn(&str) -> Option<String>, words: Words)
                 i += 2;
                 continue;
             }
+            '\'' | '"' if words == Words::Heredoc => {}
             '\'' if !double && words != Words::Json => single = !single,
             '"' if !single => double = !double,
             '$' if !single => {
@@ -68,6 +142,18 @@ fn is_name(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
+/// The index after the name that starts at `start`. As in a shell, `$1` and
+/// `$@` are parameters. A build has none, so they are empty, as in Docker.
+fn name_end(chars: &[char], start: usize) -> usize {
+    let same: fn(&char) -> bool = match chars.get(start) {
+        Some(c) if is_name_start(*c) => |c| is_name(*c),
+        Some(c) if c.is_ascii_digit() => char::is_ascii_digit,
+        Some('@' | '*' | '#' | '?' | '-' | '$' | '!') => return start + 1,
+        _ => return start,
+    };
+    start + chars[start..].iter().take_while(|c| same(c)).count()
+}
+
 /// The value of the variable starting at `chars[start]` (a `$`) and the
 /// index after it, or `None` when no name follows the `$`.
 fn variable(
@@ -76,24 +162,19 @@ fn variable(
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Option<(String, usize)>> {
     let mut i = start + 1;
-    if chars.get(i).is_some_and(|c| is_name_start(*c)) {
-        let begin = i;
-        while chars.get(i).is_some_and(|c| is_name(*c)) {
-            i += 1;
-        }
-        let name: String = chars[begin..i].iter().collect();
-        return Ok(Some((lookup(&name).unwrap_or_default(), i)));
+    let end = name_end(chars, i);
+    if end > i {
+        let name: String = chars[i..end].iter().collect();
+        return Ok(Some((lookup(&name).unwrap_or_default(), end)));
     }
     if chars.get(i) != Some(&'{') {
         return Ok(None);
     }
     i += 1;
     let begin = i;
-    while chars.get(i).is_some_and(|c| is_name(*c)) {
-        i += 1;
-    }
+    i = name_end(chars, begin);
     let name: String = chars[begin..i].iter().collect();
-    if name.is_empty() || !name.starts_with(is_name_start) {
+    if name.is_empty() {
         bail!(
             "bad substitution in {}",
             chars[start..].iter().collect::<String>()
@@ -314,7 +395,7 @@ fn escape(value: &str, words: Words, double: bool) -> String {
     let mut out = String::new();
     for c in value.chars() {
         let special = match (words, double) {
-            (Words::Raw, _) => false,
+            (Words::Raw | Words::Heredoc, _) => false,
             (Words::Json, _) => matches!(c, '"' | '\\'),
             (Words::Shell, true) => matches!(c, '"' | '\\' | '$' | '`'),
             (Words::Shell, false) => {
@@ -355,7 +436,7 @@ mod tests {
     fn expands_names_and_braces() {
         assert_eq!(raw("$A/${A}x"), "one/onex");
         assert_eq!(raw("$MISSING-$"), "-$");
-        assert_eq!(raw("cost $5"), "cost $5");
+        assert_eq!(raw("cost $5 $12x $$ $@ ${1}|$/|$"), "cost  x   |$/|$");
         assert_eq!(raw(r"\$A"), "$A");
         assert_eq!(raw("'$A' \"$A\""), "'$A' \"one\"");
     }
@@ -396,6 +477,32 @@ mod tests {
         assert_eq!(raw("${FILE#nomatch}"), "archive.tar.gz");
         assert_eq!(raw("${MISSING#*}x"), "x");
         assert_eq!(raw("${FILE%[!z]z}"), "archive.tar.");
+    }
+
+    #[test]
+    fn another_escape_character_takes_the_place_of_the_backslash() {
+        let expand = |text, words| expand_args(text, &vars, words, '`').unwrap();
+        assert_eq!(
+            expand(r"C:\$A\`$A", Words::Raw),
+            r"C:\one\$A".replace("\\\\", "\\")
+        );
+        let shell = |text| shell_words::split(&expand(text, Words::Shell)).unwrap();
+        assert_eq!(
+            shell(r#"C:\$A "D:\$A`"`x" 'E:\$A`$A' a` b"#),
+            [r"C:\one", "D:\\one\"`x", r"E:\$A`$A", "a b"]
+        );
+        let json: Vec<String> =
+            serde_json::from_str(&expand(r#"["C:\\$A", "`$A"]"#, Words::Json)).unwrap();
+        assert_eq!(json, [r"C:\one", "$A"]);
+    }
+
+    #[test]
+    fn a_heredoc_keeps_its_quotes() {
+        let text = "'$A' \"${MISSING:-\"d e\"}\" \\n \\$A \\\\ it's\\\n$A$ ";
+        assert_eq!(
+            expand(text, &vars, Words::Heredoc).unwrap(),
+            "'one' \"\"d e\"\" n $A \\ it's\none$ "
+        );
     }
 
     #[test]

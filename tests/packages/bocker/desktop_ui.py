@@ -1305,6 +1305,25 @@ def part_diagnostics(page, api):
     page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } })")
     page.keyboard.press("c")
     assert until(page, lambda: copied() and "Containers: 1" in copied())
+
+    # Without a report yet, there is nothing to copy.
+    waiting = []
+    api["/api/diagnostics"] = waiting.append
+    page.reload()
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } })")
+    expect(page.get_by_role("heading", name="Diagnostics", exact=True)).to_be_visible()
+    page.keyboard.press("c")
+    expect(button("Copy report")).to_be_disabled()
+    expect(page.locator("#keys")).not_to_contain_text("c copy report")
+    assert copied() is None, copied()
+    assert until(page, lambda: waiting)
+    api["/api/diagnostics"] = report
+    for route in waiting:
+        route.fulfill(json=report)
+    expect(shown).to_contain_text("Containers: 1")
+    expect(page.locator("#keys")).to_contain_text("c copy report")
+    page.keyboard.press("c")
+    assert until(page, lambda: copied() and "Containers: 1" in copied())
     page.evaluate("localStorage.setItem('bocker-look', 'lightsout')")
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()

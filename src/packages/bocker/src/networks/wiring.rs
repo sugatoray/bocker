@@ -133,7 +133,7 @@ impl Store {
                     &record.name,
                     &record.id,
                     endpoint,
-                    network.internal,
+                    &network,
                 ))
             })
             .collect()

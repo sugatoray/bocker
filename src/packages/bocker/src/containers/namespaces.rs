@@ -69,23 +69,23 @@ fn mode(text: &str, option: &str, known: &[&str], container: bool) -> Result<Str
     Ok(text.to_owned())
 }
 
-fn ipc(text: &str) -> Result<String> {
+pub(crate) fn ipc(text: &str) -> Result<String> {
     mode(text, "IPC", &["private", "shareable", "none", "host"], true)
 }
 
-fn pid(text: &str) -> Result<String> {
+pub(crate) fn pid(text: &str) -> Result<String> {
     mode(text, "PID", &["host"], true)
 }
 
-fn uts(text: &str) -> Result<String> {
+pub(crate) fn uts(text: &str) -> Result<String> {
     mode(text, "UTS", &["host"], false)
 }
 
-fn cgroupns(text: &str) -> Result<String> {
+pub(crate) fn cgroupns(text: &str) -> Result<String> {
     mode(text, "cgroup namespace", &["private", "host"], false)
 }
 
-fn userns(text: &str) -> Result<String> {
+pub(crate) fn userns(text: &str) -> Result<String> {
     mode(text, "user namespace", &["host"], false)
 }
 

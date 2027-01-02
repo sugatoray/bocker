@@ -8,12 +8,15 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
+use serde_yaml_ng::Value;
 
 use super::{
-    Arguments, Environment, Loaded, Value, await_dependencies, bind_source, ensure_networks,
+    model::{Arguments, Environment, bind_source, volume_mapping},
+    project::Loaded,
+    resources::ensure_networks,
+    service::await_dependencies,
     up::{Hooks, Start, lock_project, selection},
     variables::Variables,
-    volume_mapping,
 };
 use crate::{
     containers::{Client, ExecSpec, exit_status, identity::new_id},
@@ -94,8 +97,9 @@ pub struct Run {
     /// Publish the service's ports, which are left out by default
     #[arg(short = 'P', long)]
     service_ports: bool,
-    #[arg(long, value_enum, default_value_t)]
-    pull: PullPolicy,
+    /// When to pull the image [default: what the service says]
+    #[arg(long, value_enum)]
+    pull: Option<PullPolicy>,
     /// Remove the container when the command ends
     #[arg(long)]
     rm: bool,
@@ -252,7 +256,7 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
         let own = volume_mapping(volume)
             .is_ok_and(|(source, _)| !bind_source(source) && volumes.iter().any(|v| v == source));
         if own {
-            config.volumes.push(volume.clone());
+            config.volumes.push(volume.clone().into());
         }
         !own
     });
@@ -287,6 +291,7 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
     if !options.use_aliases {
         create.network_aliases.clear();
         create.ip = None;
+        create.mac_address = None;
     }
     create.labels.extend(options.label);
     create.labels.extend([

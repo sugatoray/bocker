@@ -37,8 +37,10 @@ mod execution;
 mod failure;
 pub(crate) use failure::{Failure, exit_status};
 pub(crate) mod listing;
+pub(crate) mod log_driver;
+pub use log_driver::LogOptions;
 pub(crate) mod logs;
-pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched};
+pub use execution::{Attach, Client, DEFAULT_DETACH_KEYS, Launched, Shown};
 pub(crate) use execution::{Follower, detach_keys, forward_from};
 pub(crate) mod identity;
 pub(crate) mod init;
@@ -54,11 +56,14 @@ pub use prune::Prune;
 mod supervision;
 pub(crate) use supervision::restarting_by_user;
 pub use supervision::{HealthOptions, Progress, RestartPolicy};
-mod runtime_options;
+pub(crate) mod runtime_options;
 pub use runtime_options::{Resources, RuntimeOptions};
-mod mounts;
+pub(crate) mod devices;
+pub(crate) mod mounts;
 mod names;
 pub(crate) mod namespaces;
+mod network_option;
+mod sysfs;
 pub(crate) mod users;
 pub use mounts::MountRecord;
 pub(crate) use mounts::copy_tree;
@@ -84,6 +89,9 @@ pub struct Create {
     /// Add an annotation, which the runtime gets
     #[arg(long = "annotation", value_name = "KEY[=VALUE]")]
     pub annotations: Vec<String>,
+    /// Connect only to these streams: stdin, stdout, stderr
+    #[arg(short = 'a', long = "attach", value_name = "STREAM", value_parser = parse_stream)]
+    pub attach: Vec<String>,
     /// Give the container a terminal
     #[arg(short, long)]
     pub tty: bool,
@@ -114,15 +122,21 @@ pub struct Create {
     /// Replace the image's entrypoint
     #[arg(long)]
     pub entrypoint: Option<String>,
-    /// Network mode: none, host, or a user-defined network
+    /// Network mode: none, host, or a user-defined network, also as
+    /// name=NETWORK,alias=NAME,ip=IP,mac-address=MAC,gw-priority=NUMBER
     #[arg(long, alias = "net", default_value = "none")]
     pub network: String,
+    #[arg(skip)]
+    pub gw_priority: i64,
     /// Add a network-scoped alias on a user-defined network
     #[arg(long = "network-alias", alias = "net-alias")]
     pub network_aliases: Vec<String>,
     /// IPv4 address on a user-defined network with a configured subnet
     #[arg(long, value_parser = crate::networks::parse_ip)]
     pub ip: Option<std::net::Ipv4Addr>,
+    /// MAC address on a user-defined network
+    #[arg(long, value_name = "MAC")]
+    pub mac_address: Option<crate::networks::mac::Mac>,
     /// Set a DNS server
     #[arg(long = "dns", value_name = "IP", value_parser = crate::networks::files::parse_dns)]
     pub dns: Vec<std::net::IpAddr>,
@@ -157,6 +171,16 @@ pub struct Create {
     /// Mount a tmpfs at PATH, with optional mount options
     #[arg(long, value_name = "PATH[:OPTIONS]")]
     pub tmpfs: Vec<String>,
+    /// Use the volumes and binds of another container, with :ro to only read them
+    #[arg(long, value_name = "CONTAINER[:MODE]", value_parser = mounts::parse_volumes_from)]
+    pub volumes_from: Vec<String>,
+    /// Driver of the volumes that are made: local
+    #[arg(long, value_name = "DRIVER", value_parser = mounts::parse_driver)]
+    pub volume_driver: Option<String>,
+    /// Add a device of the host, or all in a folder, such as /dev/fuse
+    #[arg(long = "device", value_name = "HOST[:CONTAINER][:PERMISSIONS]",
+        value_parser = devices::parse)]
+    pub devices: Vec<devices::Device>,
     /// Pull the image before starting or creating the container
     #[arg(long, value_enum, default_value_t)]
     pub pull: crate::registry::PullPolicy,
@@ -175,6 +199,8 @@ pub struct Create {
     pub runtime: RuntimeOptions,
     #[command(flatten)]
     pub namespaces: Namespaces,
+    #[command(flatten)]
+    pub logging: log_driver::LogOptions,
     /// Run as USER[:GROUP], by name or numeric ID
     #[arg(short = 'u', long, value_name = "USER[:GROUP]")]
     pub user: Option<String>,
@@ -259,7 +285,43 @@ fn exposed_ports(config: &Value, expose: &[String]) -> Result<Vec<String>> {
         .unwrap_or_default())
 }
 
+fn parse_stream(text: &str) -> Result<String> {
+    let stream = text.to_ascii_lowercase();
+    ensure!(
+        matches!(stream.as_str(), "stdin" | "stdout" | "stderr"),
+        "valid streams are STDIN, STDOUT and STDERR"
+    );
+    Ok(stream)
+}
+
 impl Create {
+    /// Fills in the streams of a client that connects to the container, and
+    /// returns which of them it shows.
+    pub(crate) fn connect(&mut self) -> Shown {
+        if self.attach.is_empty() {
+            self.attach = vec!["stdout".into(), "stderr".into()];
+        }
+        let has = |stream: &str| self.attach.iter().any(|attached| attached == stream);
+        let shown = Shown {
+            stdout: has("stdout"),
+            stderr: has("stderr"),
+        };
+        // As in Docker, `-i` connects the input in any case.
+        if self.interactive && !has("stdin") {
+            self.attach.push("stdin".into());
+        }
+        shown
+    }
+
+    fn joining(&self) -> crate::networks::Joining {
+        crate::networks::Joining {
+            aliases: self.network_aliases.clone(),
+            ip: self.ip,
+            mac: self.mac_address,
+            gw_priority: self.gw_priority,
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         if let Some(signal) = &self.stop_signal {
             crate::image::config::normalize_signal(signal)?;
@@ -289,6 +351,7 @@ impl Create {
         }
         supervision::RestartPolicy::canonical(self.restart.as_deref())?;
         self.health.validate()?;
+        self.logging.config()?;
         if let Some(user) = &self.user {
             users::validate(user)?;
         }
@@ -337,7 +400,7 @@ impl Create {
 }
 
 /// A host or domain name. The kernel takes 64 bytes, and any of them.
-fn parse_hostname(text: &str) -> Result<String> {
+pub(crate) fn parse_hostname(text: &str) -> Result<String> {
     ensure!(text.len() <= 64, "{text:?} is too long (maximum 64 bytes)");
     ensure!(!text.contains('\0'), "{text:?} has a zero byte");
     Ok(text.to_owned())
@@ -550,6 +613,7 @@ pub fn make_spec(
         .unwrap_or_else(|| config["User"].as_str().unwrap_or_default());
     let user = users::resolve(root, user, &options.group_add)?;
     let (uid_mappings, gid_mappings) = users::mappings(&user, !options.runtime.build_step)?;
+    let user = user.without_callers_groups(&gid_mappings);
 
     let mut entrypoint = match &options.entrypoint {
         Some(value) if value.is_empty() => Vec::new(),
@@ -573,6 +637,10 @@ pub fn make_spec(
         json!({"destination": "/dev/pts", "type": "devpts", "source": "devpts", "options": ["nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"]}),
         json!({"destination": "/dev/shm", "type": "tmpfs", "source": "shm", "options": ["nosuid", "noexec", "nodev", "mode=1777", "size=65536k"]}),
     ];
+    mounts.extend(sysfs::mounts(
+        options.network == "host",
+        options.runtime.privileged,
+    ));
     let default_directory = config["WorkingDir"]
         .as_str()
         .filter(|path| !path.is_empty())
@@ -628,7 +696,8 @@ pub fn make_spec(
             "uidMappings": uid_mappings,
             "gidMappings": gid_mappings,
             "namespaces": namespaces, "rootfsPropagation": "private",
-            "maskedPaths": ["/proc/kcore", "/proc/keys", "/proc/timer_list", "/proc/sched_debug"],
+            "maskedPaths": ["/proc/kcore", "/proc/keys", "/proc/timer_list", "/proc/sched_debug",
+                "/sys/firmware", "/sys/devices/virtual/powercap"],
             "readonlyPaths": ["/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"],
             "seccomp": {
                 "defaultAction": "SCMP_ACT_ALLOW",
@@ -704,8 +773,10 @@ impl Store {
         };
         self.check_name_available(&name)?;
         let (network_mode, networks) =
-            self.container_network(&options.network, &options.network_aliases, options.ip)?;
-        let planned = mounts::plan(options, &image.config["config"])?;
+            self.container_network(&options.network, options.joining())?;
+        let inherited = self.mounts_from(&options.volumes_from)?;
+        let planned = mounts::plan(options, &image.config["config"], inherited)?;
+        let devices = devices::mounts(&options.devices)?;
         if options.init {
             ensure!(
                 !planned.iter().any(|mount| mount.target == init::PATH),
@@ -752,7 +823,7 @@ impl Store {
         spec["mounts"]
             .as_array_mut()
             .context("spec mounts")?
-            .extend(spec_mounts);
+            .extend(spec_mounts.into_iter().chain(devices));
         let record = Container {
             id,
             key,
@@ -784,6 +855,10 @@ impl Store {
         init::apply(&record, &mut spec)?;
         write_json(&temp.path().join("config.json"), &spec)?;
         write_json(&temp.path().join("container.json"), &record)?;
+        // So that who waits for the start has the file open when it goes.
+        if record.log_config().check_readable().is_err() {
+            execution::create_output(temp.path())?;
+        }
         // Host networking shares the host's ports, so there is nothing to publish.
         if options.network != "host" {
             let rules = ports::rules(
@@ -818,15 +893,9 @@ impl Store {
         self.record_event("container", action, &record.id, attributes);
     }
 
-    /// Records an event for the container a key or name refers to, if it
-    /// still exists.
-    pub(crate) fn container_event_for(
-        &self,
-        reference: &str,
-        action: &str,
-        extra: &[(&str, String)],
-    ) {
-        if let Ok(record) = self.resolve_container(reference) {
+    /// Records an event for the container with this key, if it still exists.
+    pub(crate) fn container_event_for(&self, key: &str, action: &str, extra: &[(&str, String)]) {
+        if let Ok(record) = self.container_at(key) {
             self.container_event(&record, action, extra);
         }
     }
@@ -1196,16 +1265,16 @@ impl Store {
         Ok(())
     }
 
-    /// Stops a container and, if it was running, waits briefly for its
-    /// exit to be recorded, then records Docker's `stop` event after `die`.
+    /// Stops a container and, if it was running, has Docker's `stop` event
+    /// recorded, before `die`.
     fn stop_recorded(&self, name: &str, signal: &str, grace: Option<Duration>) -> Result<()> {
+        let record = self.container_at(name)?;
+        let mut stopping = execution::Stopping::begin(&self.bundle(name)?)?;
         if self.stop_with_signal(name, signal, grace)? {
-            let deadline = Instant::now() + Duration::from_secs(2);
-            while Instant::now() < deadline && matches!(self.current_run(name), Ok(Some((_, None))))
-            {
-                std::thread::sleep(Duration::from_millis(20));
+            self.await_recorded_end(name);
+            if stopping.take() {
+                self.container_event(&record, "stop", &[]);
             }
-            self.container_event_for(name, "stop", &[]);
         }
         Ok(())
     }
@@ -1234,6 +1303,8 @@ impl Store {
     }
 
     fn signal(&self, name: &str, signal: &str) -> Result<()> {
+        let record = self.container_at(name);
+        let _signalling = execution::signalling(&self.bundle(name)?)?;
         let output = self.runtime()?.args(["kill", name, signal]).output()?;
         ensure!(
             output.status.success() || self.has_ended(name)?,
@@ -1241,7 +1312,10 @@ impl Store {
             String::from_utf8_lossy(&output.stderr).trim()
         );
         let number = crate::image::config::signal_number(signal);
-        self.container_event_for(name, "kill", &[("signal", number)]);
+        // The signal can end a container with `--rm`, which is then gone.
+        if let Ok(record) = record {
+            self.container_event(&record, "kill", &[("signal", number)]);
+        }
         Ok(())
     }
 
@@ -1271,6 +1345,7 @@ impl Store {
                 self.wait_stopped(name, Some(Duration::from_secs(3)))?,
                 "container {name} did not stop"
             );
+            self.await_recorded_end(name);
         }
         Ok(())
     }
@@ -1324,6 +1399,8 @@ impl Store {
                 self.wait_stopped(key, Some(Duration::from_secs(3)))?,
                 "container {name} did not stop"
             );
+            // What records the end needs the container's folder.
+            self.await_recorded_end(key);
         }
         self.record_removed_exit(key, &record.id)?;
         self.remove_locked(key, force)?;

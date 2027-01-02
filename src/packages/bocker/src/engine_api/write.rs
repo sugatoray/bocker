@@ -23,7 +23,7 @@ pub(super) fn conflict(message: impl Into<String>) -> anyhow::Error {
 }
 
 /// Marks any error as a bad parameter, keeping errors that already have a status.
-fn as_bad(error: anyhow::Error) -> anyhow::Error {
+pub(super) fn as_bad(error: anyhow::Error) -> anyhow::Error {
     if error.downcast_ref::<ApiError>().is_some() {
         error
     } else {
@@ -777,6 +777,11 @@ pub(super) fn create_network(root: &Path, body: &[u8]) -> Result<Reply> {
         .filter(|g| !g.is_empty())
         .map(|g| g.parse().map_err(|_| bad(format!("invalid gateway {g:?}"))))
         .transpose()?;
+    let ip_range = ipam["IPRange"]
+        .as_str()
+        .filter(|range| !range.is_empty())
+        .map(|range| range.parse().map_err(|error: String| bad(error)))
+        .transpose()?;
     let new = crate::networks::NewNetwork {
         driver: body["Driver"]
             .as_str()
@@ -793,6 +798,9 @@ pub(super) fn create_network(root: &Path, body: &[u8]) -> Result<Reply> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
         gateway,
+        ip_range,
+        aux_addresses: labels(&ipam["AuxiliaryAddresses"]),
+        ipam_options: labels(&body["IPAM"]["Options"]),
         internal: body["Internal"].as_bool() == Some(true),
         attachable: body["Attachable"].as_bool() == Some(true),
     };
@@ -837,8 +845,12 @@ pub(super) fn network_action(
                     .connect_network(
                         &network.id,
                         &container.id,
-                        strings(&endpoint["Aliases"]),
-                        ip,
+                        crate::networks::Joining {
+                            aliases: strings(&endpoint["Aliases"]),
+                            ip,
+                            gw_priority: endpoint["GwPriority"].as_i64().unwrap_or(0),
+                            mac: None,
+                        },
                     )
                     .map_err(|error| {
                         if format!("{error:#}").contains("already exists") {

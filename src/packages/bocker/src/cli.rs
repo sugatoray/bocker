@@ -1,5 +1,6 @@
 //! The full command line, where Bocker runs containers itself (Linux).
 
+mod build;
 mod exec;
 mod images;
 mod logs;
@@ -95,7 +96,7 @@ enum Action {
         registry: String,
     },
     /// Build an image from a Dockerfile and a local context
-    Build(builder::Build),
+    Build(Box<builder::Build>),
     /// Manage a Compose project
     Compose(compose::Compose),
     /// Manage the build cache
@@ -180,6 +181,13 @@ enum Action {
     },
     #[command(hide = true)]
     InternalMonitor { name: String, execution: String },
+    /// Runs the runtime for a foreground client, and outlives that client
+    #[command(hide = true)]
+    InternalKeeper {
+        name: String,
+        execution: String,
+        client: u32,
+    },
     #[command(hide = true)]
     InternalNetworkHolder {
         #[arg(long)]
@@ -280,7 +288,7 @@ enum Action {
 #[derive(Subcommand)]
 enum ImageAction {
     /// Build an image from a Dockerfile and a local context
-    Build(builder::Build),
+    Build(Box<builder::Build>),
     /// Load a Docker archive or OCI image layout from a file or stdin
     Load(images::LoadOptions),
     /// List imported images
@@ -565,6 +573,11 @@ fn dispatch(action: Action) -> Result<i32> {
             unreachable!()
         }
         Action::InternalMonitor { name, execution } => return store.monitor(&name, &execution),
+        Action::InternalKeeper {
+            name,
+            execution,
+            client,
+        } => return store.keep(&name, &execution, client),
         Action::InternalExec {
             terminal,
             container,
@@ -587,7 +600,7 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Push(options)
         | Action::Image {
             command: ImageAction::Push(options),
-        } => images::push(&store, options)?,
+        } => registry::push(&store, &options)?,
         Action::Login(options) => {
             let registry = registry::login(&store, options)?;
             println!("Login succeeded for {registry}");
@@ -606,7 +619,7 @@ fn dispatch(action: Action) -> Result<i32> {
         Action::Build(options)
         | Action::Image {
             command: ImageAction::Build(options),
-        } => println!("Built {}", builder::build(&store, &options)?),
+        } => build::build(&store, *options)?,
         Action::Save(options)
         | Action::Image {
             command: ImageAction::Save(options),

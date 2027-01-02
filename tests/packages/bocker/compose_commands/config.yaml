@@ -1,0 +1,59 @@
+name: shop
+version: null
+services:
+  api:
+    image: null
+    build:
+      context: context
+      dockerfile: Dockerfile
+    command: null
+    entrypoint: null
+    working_dir: null
+    environment: {}
+    ports: []
+    volumes:
+    - data:/data
+    depends_on:
+    - db
+    container_name: null
+    network_mode: null
+    networks:
+      inner:
+        aliases:
+        - backend
+  db:
+    image: fixture
+    build: null
+    command: null
+    entrypoint: null
+    working_dir: null
+    environment: {}
+    ports: []
+    volumes: []
+    depends_on: []
+    container_name: null
+    network_mode: none
+    mem_limit: 64m
+  web:
+    image: fixture
+    build: null
+    command:
+    - /bin/sh
+    - -c
+    - echo serving $$HOME
+    entrypoint: null
+    working_dir: null
+    environment:
+      MODE: fast
+    ports:
+    - 127.0.0.1:0:80
+    volumes: []
+    depends_on:
+    - api
+    container_name: null
+    network_mode: null
+volumes:
+  data: null
+networks:
+  inner:
+    internal: true

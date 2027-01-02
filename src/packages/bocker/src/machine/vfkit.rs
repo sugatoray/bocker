@@ -223,6 +223,23 @@ fn shared_home() -> Result<String> {
     Ok(shown)
 }
 
+/// Refuses a machine folder whose sockets vfkit would make elsewhere, or not
+/// at all. vfkit 0.6.4 reads the sockets' paths as URLs and listens at the
+/// percent-encoded path (é becomes %C3%A9), and a comma ends an option.
+fn check_socket_paths(directory: &Path) -> Result<()> {
+    let kept = |c: char| c.is_ascii_alphanumeric() || "/-_.~!$&'()*+:;=@[]".contains(c);
+    if directory
+        .to_str()
+        .is_some_and(|path| path.chars().all(kept))
+    {
+        return Ok(());
+    }
+    bail!(
+        "the Bocker VM can't keep its files in {}: the path has a character that vfkit, which runs the VM, can't use for its sockets, such as an accented letter, another character outside ASCII, a space or a comma. Set BOCKER_HOME to another folder, for example /Users/Shared/bocker",
+        directory.display()
+    )
+}
+
 /// The running VM, started first if it isn't: where commands go and the
 /// folders it shares. Progress goes to standard error, so a command's own
 /// output stays clean.
@@ -335,6 +352,7 @@ pub fn start(cpus: Option<u32>, memory: Option<u64>, disk: Option<u64>) -> Resul
 fn boot(directory: &Path, settings: &Settings) -> Result<()> {
     let directory = directory.to_path_buf();
     let shown = shared_home()?;
+    check_socket_paths(&directory)?;
     let vfkit = vfkit()?;
     let images = fetch(Driver::Vfkit, false)?;
     let kernel = images.join(super::Guest::current()?.kernel);
@@ -428,9 +446,29 @@ fn boot(directory: &Path, settings: &Settings) -> Result<()> {
     }
 }
 
+/// The start lock for `stop`, which says so when it has to wait: another
+/// command can hold the lock for as long as a download takes. Most hold it
+/// only for a moment, which isn't worth a message.
+fn stop_lock(directory: &Path) -> Result<fs::File> {
+    let file = super::open_start_lock(directory)?;
+    let quiet = Instant::now() + Duration::from_secs(1);
+    while fs2::FileExt::try_lock_exclusive(&file)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
+    {
+        if Instant::now() >= quiet {
+            eprintln!(
+                "Waiting for another bocker command, which is starting or stopping the Bocker VM or downloading its image..."
+            );
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    super::take_start_lock(file)
+}
+
 pub fn stop() -> Result<()> {
     let directory = home()?;
-    let _lock = super::start_lock(&directory)?;
+    let _lock = stop_lock(&directory)?;
     let Some(pid) = running_pid(&directory) else {
         clean_up(&directory);
         println!("Bocker VM is not running");

@@ -14,6 +14,8 @@ use serde_yaml_ng::{Mapping, Value, value::TaggedValue};
 use super::{
     extensions,
     interpolate::{self, key_text},
+    resources::grant_target,
+    settings::merge_logging,
     variables::Variables,
 };
 
@@ -221,12 +223,20 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
             return merge_mappings(base, over, path);
         }
         // `unique` settles which entry of each name, path or port stays.
-        ["services", _, "environment" | "env_file"] => {
+        // One number, or a soft and a hard one.
+        ["services", _, "ulimits", _] | ["services", _, "build", "ulimits", _]
+            if base.is_mapping() != over.is_mapping() =>
+        {
+            return Ok(over);
+        }
+        ["services", _, "environment" | "env_file"] | ["services", _, "build", "args" | "ssh"] => {
             let mut entries = list(base, path)?;
             entries.extend(list(over, path)?);
             return Ok(Value::Sequence(entries));
         }
-        ["networks", _, "labels"] => {
+        ["networks" | "volumes" | "secrets" | "configs", _, "labels"]
+        | ["services", _, "labels" | "annotations" | "sysctls"]
+        | ["services", _, "deploy" | "build", "labels"] => {
             let mut entries = list(base, path)?;
             entries.extend(list(over, path)?);
             let labels = entries.iter().map(|entry| {
@@ -239,13 +249,34 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
         [
             "services",
             _,
-            "dns" | "dns_opt" | "dns_search" | "extra_hosts",
-        ] => return Ok(append(list(base, path)?, list(over, path)?)),
+            "dns" | "dns_opt" | "dns_search" | "extra_hosts" | "tmpfs" | "label_file",
+        ]
+        | ["services", _, "build", "extra_hosts"] => {
+            return Ok(append(list(base, path)?, list(over, path)?));
+        }
         _ => {}
     }
-    let keyed = matches!(place[..], ["services", _, "ports" | "volumes"]);
+    let keyed = matches!(
+        place[..],
+        [
+            "services",
+            _,
+            "ports" | "volumes" | "devices" | "secrets" | "configs"
+        ]
+    );
     match (base, over) {
+        (Value::Mapping(mut base), Value::Mapping(over))
+            if matches!(place[..], ["services", _, "logging"]) =>
+        {
+            merge_logging(&mut base, &over);
+            merge_mappings(base, over, path)
+        }
         (Value::Mapping(base), Value::Mapping(over)) => merge_mappings(base, over, path),
+        (Value::Sequence(base), Value::Sequence(over))
+            if matches!(place[..], ["networks", _, "ipam", "config"]) =>
+        {
+            merge_subnets(base, over, path)
+        }
         (Value::Sequence(mut base), Value::Sequence(over)) if keyed => {
             base.extend(over);
             Ok(Value::Sequence(base))
@@ -254,6 +285,18 @@ fn merge(base: Value, over: Value, path: &mut Vec<String>) -> Result<Value> {
         (Value::Mapping(_) | Value::Sequence(_), _) => cannot_override(path),
         (_, over) => Ok(over),
     }
+}
+
+/// The entries of `ipam.config`, of which those with the same subnet are one.
+fn merge_subnets(mut base: Vec<Value>, over: Vec<Value>, path: &mut Vec<String>) -> Result<Value> {
+    for item in over {
+        let subnet = item.get("subnet");
+        match base.iter_mut().find(|entry| entry.get("subnet") == subnet) {
+            Some(entry) => *entry = merge(mem::take(entry), item, path)?,
+            None => base.push(item),
+        }
+    }
+    Ok(Value::Sequence(base))
 }
 
 fn cannot_override<T>(path: &[String]) -> Result<T> {
@@ -328,6 +371,10 @@ fn unique(value: &mut Value, path: &mut Vec<String>) {
             let identity: fn(&Value) -> Option<String> = match place[..] {
                 ["services", _, "ports"] => return unique_ports(items),
                 ["services", _, "volumes"] => mount_target,
+                ["services", _, "devices"] => device_target,
+                ["services", _, "secrets"] => |grant| granted(false, grant),
+                ["services", _, "configs"] => |grant| granted(true, grant),
+                ["services", _, "expose"] => |port| Some(key_text(port)),
                 ["services", _, "env_file"] => |file| {
                     let path = file.get("path").unwrap_or(file);
                     path.as_str().map(str::to_owned)
@@ -338,7 +385,8 @@ fn unique(value: &mut Value, path: &mut Vec<String>) {
                     "environment" | "cap_add" | "cap_drop" | "dns" | "dns_opt" | "dns_search"
                     | "profiles",
                 ]
-                | ["services", _, "networks", _, "aliases"] => |item| {
+                | ["services", _, "networks", _, "aliases"]
+                | ["services", _, "build", "args" | "ssh"] => |item| {
                     let text = item.as_str()?;
                     Some(text.split_once('=').map_or(text, |(key, _)| key).to_owned())
                 },
@@ -385,6 +433,25 @@ fn mount_target(mount: &Value) -> Option<String> {
         }
     }
     Some(clean.display().to_string())
+}
+
+/// The path in the container of a secret or config.
+fn granted(config: bool, grant: &Value) -> Option<String> {
+    let source = grant.get("source").unwrap_or(grant).as_str()?;
+    let target = grant.get("target").and_then(Value::as_str);
+    Some(grant_target(config, source, target))
+}
+
+/// The path in the container of a `devices` entry.
+fn device_target(device: &Value) -> Option<String> {
+    let Value::String(text) = device else {
+        let target = device.get("target").or_else(|| device.get("source"))?;
+        return Some(target.as_str()?.to_owned());
+    };
+    let mut parts = text.split(':');
+    let host = parts.next()?;
+    let target = parts.next().filter(|target| target.starts_with('/'));
+    Some(target.unwrap_or(host).to_owned())
 }
 
 /// Ranges stay as they are written, unless a port in one is published again.

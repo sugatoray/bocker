@@ -55,7 +55,12 @@ pub fn drop_fields(document: &mut Value) {
     for (section, items) in project.iter_mut() {
         if section == "services" {
             each(items, drop_from_service);
-        } else if section == "networks" || section == "volumes" {
+        } else if section == "networks" {
+            each(items, drop_from_network);
+        } else if ["volumes", "secrets", "configs"]
+            .iter()
+            .any(|name| section == *name)
+        {
             each(items, drop_from);
         }
     }
@@ -65,9 +70,37 @@ fn drop_from_service(service: &mut Mapping) {
     drop_from(service);
     for (field, value) in service.iter_mut() {
         match (field.as_str(), value) {
-            (Some("build" | "healthcheck"), Value::Mapping(options)) => drop_from(options),
-            (Some("networks" | "depends_on" | "env_file"), value) => each(value, drop_from),
+            (Some("build" | "healthcheck" | "logging" | "deploy"), Value::Mapping(options)) => {
+                drop_from(options)
+            }
+            (
+                Some(
+                    "networks" | "depends_on" | "env_file" | "devices" | "ulimits" | "secrets"
+                    | "configs",
+                ),
+                value,
+            ) => each(value, drop_from),
+            (Some("volumes"), value) => each(value, drop_from_mount),
             _ => {}
+        }
+    }
+}
+
+fn drop_from_mount(mount: &mut Mapping) {
+    drop_from(mount);
+    for (_, options) in mount.iter_mut() {
+        if let Value::Mapping(options) = options {
+            drop_from(options);
+        }
+    }
+}
+
+fn drop_from_network(network: &mut Mapping) {
+    drop_from(network);
+    if let Some(Value::Mapping(ipam)) = network.get_mut("ipam") {
+        drop_from(ipam);
+        if let Some(config) = ipam.get_mut("config") {
+            each(config, drop_from);
         }
     }
 }

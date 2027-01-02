@@ -386,6 +386,11 @@ fn a_member_is_detached_when_its_workload_is_slow_to_exit() {
     child_of(parent.0.id());
     let signal = |pid: i32, signal| assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
     signal(parent.0.id() as i32, libc::SIGSTOP);
+    // Until it has stopped, it can still reap its child.
+    let stat = format!("/proc/{}/stat", parent.0.id());
+    assert!(wait_until(Duration::from_secs(5), || {
+        std::fs::read_to_string(&stat).is_ok_and(|stat| stat.contains(") T "))
+    }));
     signal(workload, libc::SIGKILL);
     let namespace = format!("/proc/{workload}/ns/net");
     assert!(wait_until(Duration::from_secs(5), || {
@@ -504,6 +509,67 @@ fn running_members_are_connected_and_disconnected_in_place() {
     assert_eq!(reply["ok"], true, "{reply}");
     assert_eq!(links(home, A), json!(["vbaaaaaaaaaa0", "vbaaaaaaaaaa1"]));
     assert_eq!(default_route(&a).as_deref(), Some("eth1"));
+}
+
+/// An endpoint of the network `name`, as Bocker describes it to the holder.
+fn ranked(network: &str, name: &str, address: &str, priority: i64) -> Value {
+    let mut endpoint = endpoint(network, address);
+    endpoint["network"] = json!(name);
+    endpoint["gw_priority"] = json!(priority);
+    endpoint
+}
+
+#[test]
+fn the_default_route_follows_the_gateway_priority() {
+    let root = tempfile::tempdir().unwrap();
+    let home = &root.path().join("store");
+    let _cleanup = Cleanup(home.clone());
+    let connect = |endpoint: Value| {
+        let reply = request(
+            home,
+            json!({"op": "connect", "container": A, "endpoint": endpoint}),
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+    };
+    let disconnect = |network: &str| {
+        let reply = request(
+            home,
+            json!({"op": "disconnect", "container": A, "network_id": network}),
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+    };
+    let [alpha, beta, closed] = ["a", "b", "c"].map(|digit| digit.repeat(64));
+
+    let a = attach(home, A, vec![ranked(NET1, "middle", "172.30.0.2", 0)]);
+    assert_eq!(default_route(&a).as_deref(), Some("eth0"));
+    // A higher priority wins, and a lower one doesn't.
+    connect(ranked(NET2, "zulu", "172.31.0.2", 5));
+    assert_eq!(default_route(&a).as_deref(), Some("eth1"));
+    connect(ranked(&beta, "beta", "172.29.0.2", -1));
+    assert_eq!(default_route(&a).as_deref(), Some("eth1"));
+    // An internal network never carries the route.
+    let mut internal = ranked(&closed, "closed", "172.27.0.2", 10);
+    internal["internal"] = json!(true);
+    connect(internal);
+    assert_eq!(default_route(&a).as_deref(), Some("eth1"));
+    // Without it, the highest of the others takes over.
+    disconnect(NET2);
+    assert_eq!(default_route(&a).as_deref(), Some("eth0"));
+    // Of two equal ones, the first by name wins.
+    connect(ranked(&alpha, "alpha", "172.28.0.2", 0));
+    assert_eq!(default_route(&a).as_deref(), Some("eth1"));
+
+    // The same rule holds for a container that starts with all of them.
+    let b = attach(
+        home,
+        B,
+        vec![
+            ranked(NET1, "middle", "172.30.0.3", 0),
+            ranked(&alpha, "alpha", "172.28.0.3", 0),
+            ranked(NET2, "zulu", "172.31.0.3", 5),
+        ],
+    );
+    assert_eq!(default_route(&b).as_deref(), Some("eth2"));
 }
 
 #[test]
