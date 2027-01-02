@@ -16,12 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A new **Terminal** tab on a container's page in `bocker ui` opens a shell in that container. It stays open while you look at other pages, and ends when you close the page.
 - Bocker keeps all platforms of an image under one name, as Docker 29 does. `bocker pull --platform linux/arm64 alpine` adds that platform to the `alpine` that you have, and `bocker images --tree` shows which platforms of an image are stored. `save` and `load` keep them together, with the original index and its digests, and `push` sends the whole image if all of it is stored. If not, `push` sends the platform of your computer, and says so. Images in your store keep working. On macOS and Windows, this needs the new VM image.
 - `bocker load --platform` takes several platforms, separated by commas. On macOS and Windows, this needs the new VM image.
+- `bocker manifest inspect -v` also shows the platform, the layers and the original bytes of each manifest. `bocker manifest annotate` has `--os-version` and `--os-features`. On macOS and Windows, this needs the new VM image.
+- `bocker commit --no-pause` leaves the container running, as in Docker. `--pause=false` still works. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
 - The Engine API refuses a new container with a setting that Bocker can't use, such as `docker run --log-driver syslog`, and says why. Before, it ignored the setting.
 - `bocker load` without `--platform` loads every platform in the archive, as Docker does, not only the one of your computer. `bocker load` also takes the name of an image from an OCI archive that Docker saved. Before, such an image could get a name like `3.22:latest`.
 - `bocker push` and `bocker save` keep the original manifest of an image with several platforms, so its digest stays the same in the next registry. On macOS and Windows, this needs the new VM image.
+- `bocker manifest inspect LIST MANIFEST` prints the manifest of that image, as Docker does, not its entry in the list. Use `-v` to see both. On macOS and Windows, this needs the new VM image.
 
 ### Fixed
 

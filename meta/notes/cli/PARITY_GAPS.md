@@ -42,7 +42,6 @@ These are also by design, by the maintainer's answers:
 | `run`, `create` | `--log-opt` with `tag`, `labels`, `env`, `mode` and `max-buffer-size`, and the log drivers that send the output elsewhere, such as `syslog` | None yet |
 | `compose` | A few options and settings: see [Compose](#compose) | None yet |
 | `rmi` | `--platform`, which removes one platform of an image. `rmi -f` with the digest of its manifest does it | None yet |
-| `manifest`, `commit` | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | 40.8 |
 
 ### Exit status
 

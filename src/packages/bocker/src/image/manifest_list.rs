@@ -5,6 +5,7 @@
 use std::{fs, path::PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,7 +15,7 @@ use crate::{
     image::load::{DOCKER_INDEX, DOCKER_MANIFEST, INDEX},
     image::platform::ImagePlatform,
     image::reference::Reference,
-    registry,
+    registry::{self, RemoteManifest, index_entries},
     store::Store,
 };
 
@@ -37,6 +38,9 @@ pub enum ManifestAction {
         /// Allow plain HTTP for a loopback registry
         #[arg(long)]
         insecure: bool,
+        /// Also show the platform, the layers and the original bytes
+        #[arg(short, long)]
+        verbose: bool,
         #[arg(value_name = "[MANIFEST_LIST] MANIFEST", num_args = 1..=2, required = true)]
         names: Vec<String>,
     },
@@ -48,6 +52,12 @@ pub enum ManifestAction {
         arch: Option<String>,
         #[arg(long)]
         variant: Option<String>,
+        /// Set the version of the operating system
+        #[arg(long)]
+        os_version: Option<String>,
+        /// Add features of the operating system, separated by commas
+        #[arg(long, value_delimiter = ',')]
+        os_features: Vec<String>,
         list: String,
         manifest: String,
     },
@@ -83,9 +93,28 @@ struct Entry {
     digest: String,
     size: u64,
     platform: Value,
+    /// The manifest itself in base64. Older versions didn't save it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    raw: Option<String>,
 }
 
 impl Entry {
+    /// The bytes of the manifest, from its registry if the list lacks them.
+    fn bytes(&self, store: &Store, insecure: bool) -> Result<Vec<u8>> {
+        if let Some(raw) = &self.raw {
+            return STANDARD
+                .decode(raw)
+                .context("read the saved image manifest");
+        }
+        let source = Reference::parse(&self.reference)?;
+        Ok(fetch_digest(store, &source, &self.digest, insecure)?.bytes)
+    }
+
+    fn details(&self, store: &Store, insecure: bool) -> Result<Value> {
+        let name = Reference::parse(&self.reference)?.canonical();
+        details(&name, self.descriptor(), &self.bytes(store, insecure)?)
+    }
+
     fn descriptor(&self) -> Value {
         json!({
             "mediaType": self.media_type,
@@ -125,6 +154,63 @@ impl List {
             .find(|entry| entry.reference == name)
             .with_context(|| format!("manifest for image {reference} does not exist in {list}"))
     }
+}
+
+fn fetch_digest(
+    store: &Store,
+    source: &Reference,
+    digest: &str,
+    insecure: bool,
+) -> Result<RemoteManifest> {
+    let name = format!("{}@{digest}", source.repository_name());
+    registry::fetch_manifest(store, &name, insecure, false)
+}
+
+/// What `inspect --verbose` shows of an image manifest.
+fn details(name: &str, descriptor: Value, bytes: &[u8]) -> Result<Value> {
+    let kind = if descriptor["mediaType"] == DOCKER_MANIFEST {
+        "SchemaV2Manifest"
+    } else {
+        "OCIManifest"
+    };
+    Ok(json!({
+        "Ref": name,
+        "Descriptor": descriptor,
+        "Raw": STANDARD.encode(bytes),
+        kind: serde_json::from_slice::<Value>(bytes)?,
+    }))
+}
+
+/// The same for what a registry has under `name`: one image, or each of an
+/// index.
+fn remote_details(store: &Store, name: &str, insecure: bool) -> Result<Value> {
+    let source = Reference::parse(name)?;
+    let fetched = registry::fetch_manifest(store, name, insecure, true)?;
+    if let Some(platform) = fetched.platform {
+        let descriptor = json!({
+            "mediaType": fetched.media_type,
+            "digest": fetched.digest,
+            "size": fetched.bytes.len(),
+            "platform": platform,
+        });
+        return details(&source.canonical(), descriptor, &fetched.bytes);
+    }
+    let mut shown = Vec::new();
+    for entry in index_entries(&fetched.bytes)? {
+        let digest = entry["digest"]
+            .as_str()
+            .context("an entry of the index has no digest")?;
+        let manifest = fetch_digest(store, &source, digest, insecure)?;
+        let descriptor = json!({
+            "mediaType": manifest.media_type,
+            "digest": digest,
+            "size": manifest.bytes.len(),
+            "platform": entry["platform"],
+        });
+        let name = format!("{}@{digest}", source.canonical());
+        shown.push(details(&name, descriptor, &manifest.bytes)?);
+    }
+    Ok(shown.into())
 }
 
 fn list_name(input: &str) -> Result<Reference> {
@@ -204,17 +290,33 @@ pub fn run(store: &Store, action: ManifestAction) -> Result<()> {
                     digest: fetched.digest,
                     size: fetched.bytes.len() as u64,
                     platform,
+                    raw: Some(STANDARD.encode(&fetched.bytes)),
                 });
             }
             write(store, &local)?;
             println!("Created manifest list {name}");
         }
-        ManifestAction::Inspect { insecure, names } => match names.as_slice() {
+        ManifestAction::Inspect {
+            insecure,
+            verbose,
+            names,
+        } => match names.as_slice() {
             [list, manifest] => {
                 let mut local = existing(store, list)?;
-                print_json(&local.entry_mut(manifest)?.descriptor())?;
+                let entry = local.entry_mut(manifest)?;
+                print_json(&if verbose {
+                    entry.details(store, insecure)?
+                } else {
+                    serde_json::from_slice(&entry.bytes(store, insecure)?)?
+                })?;
             }
             [name] => match read(store, name).ok().flatten() {
+                Some(local) if verbose => {
+                    let entries = local.entries.iter();
+                    let shown = entries.map(|entry| entry.details(store, insecure));
+                    print_json(&shown.collect::<Result<_>>()?)?;
+                }
+                None if verbose => print_json(&remote_details(store, name, insecure)?)?,
                 Some(local) => print_json(&local.index())?,
                 None => {
                     let fetched = registry::fetch_manifest(store, name, insecure, false)?;
@@ -227,6 +329,8 @@ pub fn run(store: &Store, action: ManifestAction) -> Result<()> {
             os,
             arch,
             variant,
+            os_version,
+            os_features,
             list,
             manifest,
         } => {
@@ -250,6 +354,21 @@ pub fn run(store: &Store, action: ManifestAction) -> Result<()> {
                     if let Some(fields) = entry.platform.as_object_mut() {
                         fields.remove("variant");
                     }
+                }
+            }
+            if let Some(version) = os_version.filter(|version| !version.is_empty()) {
+                entry.platform["os.version"] = version.into();
+            }
+            for feature in os_features.iter().filter(|feature| !feature.is_empty()) {
+                let features = &mut entry.platform["os.features"];
+                if features.is_null() {
+                    *features = json!([]);
+                }
+                let features = features
+                    .as_array_mut()
+                    .context("the OS features of the entry are not a list")?;
+                if !features.iter().any(|known| known == feature) {
+                    features.push(feature.as_str().into());
                 }
             }
             write(store, &local)?;

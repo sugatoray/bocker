@@ -539,6 +539,7 @@ fn commit_restores_running_state_on_success_and_snapshot_failure() {
     f.ok(&["start", "app"]);
     f.ok(&["commit", "app"]);
     f.ok(&["commit", "--pause=false", "app"]);
+    f.ok(&["commit", "--no-pause", "app"]);
     assert_eq!(f.trace(), "run app\npause app\nresume app\n");
     fs::write(f.home().join("containers/app/rootfs/.wh.bad"), b"x").unwrap();
     assert!(!f.run(&["commit", "app"]).status.success());

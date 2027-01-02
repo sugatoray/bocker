@@ -11,7 +11,7 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - `bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks file browsing and image builds. My registry shows a registry over HTTP or with `--https`, not one with a certificate of the user's own.
 - `registry https` was not tried on a real Mac or Windows computer. It doesn't reach the lists of Java, Node.js, Python or containers, and a browser on Linux needs `certutil` and a profile that exists. `bocker ui` itself serves plain HTTP.
 - `create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.
-- `manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.
+- `manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories.
 - The Engine API ignores `platform` for push, save, load, history and inspect, and gives no `Manifests` for `docker images --tree`. `rmi` has no `--platform`.
 - Volumes use only the `local` driver, with only host-folder options (`type=none`, `o=bind`, `device`; no comma in a `--mount volume-opt` value). `volume update`, bind propagation and SELinux relabeling are missing.
 - Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, and `unless-stopped` behaves like `always`.

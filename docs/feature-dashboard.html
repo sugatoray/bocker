@@ -432,7 +432,7 @@ footer a{color:var(--blue)}
     {
       "area": "Docker parity 0.40.0",
       "title": "40.8 Manifest and commit options",
-      "status": "Remaining",
+      "status": "Implemented",
       "detail": "40.8 (for 0.40.0): `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause`."
     },
     {
@@ -1402,7 +1402,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Multi-platform manifest lists",
-        "detail": "`manifest create`, `annotate`, `inspect`, `push` and `rm` make manifest lists from images that are already in a registry. They can change the platform of an entry. They publish the list as an OCI index or a Docker manifest list."
+        "detail": "`manifest create`, `annotate`, `inspect`, `push` and `rm` make manifest lists from images that are already in a registry. They publish the list as an OCI index or a Docker manifest list.\n\n- `annotate` sets the operating system, architecture and variant of an entry, and its `--os-version`. `--os-features` adds features, separated by commas.\n- `inspect` shows a local list, the manifest of one of its entries, or what a registry has.\n- `inspect -v` shows each image with its name, its platform, its manifest, and the original bytes in base64."
       },
       {
         "title": "Load",
@@ -1608,7 +1608,7 @@ footer a{color:var(--blue)}
       },
       {
         "title": "Commit",
-        "detail": "`commit` and `container commit` add an OCI layer to the original local image, with deletion markers. They print the new image ID.\n\n- They keep the environment, working directory and command that apply. They do not include live mounts.\n- A tag, `--author`, `--message`, and repeated `--change` options are optional.\n- By default, running containers require pause support in the runtime. Use `--pause=false` to permit writes at the same time."
+        "detail": "`commit` and `container commit` add an OCI layer to the original local image, with deletion markers. They print the new image ID.\n\n- They keep the environment, working directory and command that apply. They do not include live mounts.\n- A tag, `--author`, `--message`, and repeated `--change` options are optional.\n- By default, running containers require pause support in the runtime. Use `--no-pause` or `--pause=false` to permit writes at the same time."
       },
       {
         "title": "Workspaces",
@@ -1780,7 +1780,7 @@ footer a{color:var(--blue)}
     "`bocker ui` still needs native VM checks on Mac and Windows, including the VM shell. The interface lacks file browsing and image builds. My registry shows a registry over HTTP or with `--https`, not one with a certificate of the user's own.",
     "`registry https` was not tried on a real Mac or Windows computer. It doesn't reach the lists of Java, Node.js, Python or containers, and a browser on Linux needs `certutil` and a profile that exists. `bocker ui` itself serves plain HTTP.",
     "`create` and `run --platform` work only for platforms the host runs, and search results from a registry catalog have no descriptions or stars.",
-    "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories. `manifest inspect` has no `--verbose` output.",
+    "`manifest push` publishes lists only when every entry is in the list's own repository, because Bocker does not mount blobs across repositories.",
     "The Engine API ignores `platform` for push, save, load, history and inspect, and gives no `Manifests` for `docker images --tree`. `rmi` has no `--platform`.",
     "Volumes use only the `local` driver, with only host-folder options (`type=none`, `o=bind`, `device`; no comma in a `--mount volume-opt` value). `volume update`, bind propagation and SELinux relabeling are missing.",
     "Restart policies and health checks run in the detached monitor. Foreground runs without a TTY are neither restarted nor checked, nothing restarts containers after a reboot, and `unless-stopped` behaves like `always`.",

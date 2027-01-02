@@ -194,6 +194,11 @@
               "long": "insecure"
             },
             {
+              "id": "verbose",
+              "long": "verbose",
+              "short": "v"
+            },
+            {
               "id": "help",
               "long": "help",
               "short": "h"
@@ -221,6 +226,16 @@
             {
               "id": "variant",
               "long": "variant",
+              "value": true
+            },
+            {
+              "id": "os_version",
+              "long": "os-version",
+              "value": true
+            },
+            {
+              "id": "os_features",
+              "long": "os-features",
               "value": true
             },
             {
@@ -6299,6 +6314,10 @@
           "short": "p"
         },
         {
+          "id": "no_pause",
+          "long": "no-pause"
+        },
+        {
           "id": "help",
           "long": "help",
           "short": "h"
@@ -7846,6 +7865,10 @@
               "id": "pause",
               "long": "pause",
               "short": "p"
+            },
+            {
+              "id": "no_pause",
+              "long": "no-pause"
             },
             {
               "id": "help",

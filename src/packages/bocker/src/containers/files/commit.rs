@@ -20,6 +20,9 @@ use crate::{
 pub struct Commit {
     #[command(flatten)]
     pub options: CommitOptions,
+    /// Don't pause the container, so that it can change files meanwhile
+    #[arg(long)]
+    pub no_pause: bool,
     pub container: String,
     pub repository: Option<String>,
 }
@@ -79,6 +82,7 @@ fn process_config(mut config: Value, container: &Container, process: &Value) -> 
 pub fn commit(store: &Store, options: Commit) -> Result<String> {
     let Commit {
         options,
+        no_pause,
         container,
         repository,
     } = options;
@@ -110,7 +114,7 @@ pub fn commit(store: &Store, options: Commit) -> Result<String> {
     let before = Scope::container(&baseline)?.open(Path::new("/"), true)?;
     let layer = stage.path().join("delta.tar");
     let output = File::create(&layer)?;
-    let pause = options.pause && store.state(name)?["status"] == "running";
+    let pause = options.pause && !no_pause && store.state(name)?["status"] == "running";
     if pause {
         store
             .freeze(name, true)
