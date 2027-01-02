@@ -24,7 +24,14 @@
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const now = Date.now();
   const before = (minutes) => new Date(now - minutes * 60000).toISOString();
-  const machine = { state: 'running', cpus: 4, memory: 4096, disk: 64, ports: ['127.0.0.1:8080', '127.0.0.1:3000'] };
+  const machine = {
+    state: 'running',
+    version: '0.36.0',
+    cpus: 4,
+    memory: 4096,
+    disk: 64,
+    ports: ['127.0.0.1:8080', '127.0.0.1:3000'],
+  };
   const make = (
     name,
     image,
@@ -325,6 +332,49 @@
     }
   };
 
+  // What `bocker info` prints.
+  const INFO = (running, stopped, kept) => `Client: Bocker 0.36.0
+ Version:    0.36.0
+ Debug Mode: false
+
+Server:
+ Containers: ${running + stopped}
+  Running: ${running}
+  Paused: 0
+  Stopped: ${stopped}
+ Images: ${kept}
+ Server Version: 0.36.0
+ Storage Driver: bocker
+ Logging Driver: json-file
+ Cgroup Driver: cgroupfs
+ Cgroup Version: 2
+ Plugins:
+  Volume: local
+  Network: bridge host none
+  Log: json-file
+ Swarm: inactive
+ Runtimes: youki
+ Default Runtime: youki
+ Init Binary: docker-init
+ Security Options:
+  seccomp
+   Profile: builtin
+  rootless
+  cgroupns
+ Kernel Version: 6.18.4-lts
+ Operating System: Alpine Linux
+ OSType: linux
+ Architecture: aarch64
+ CPUs: 4
+ Total Memory: 4GiB
+ Name: bocker
+ ID: ${hex()}
+ Docker Root Dir: /home/bocker/.local/share/bocker
+ Debug Mode: false
+ Experimental: false
+ Live Restore Enabled: true
+`;
+
   const answer = async (path, query, method, body, signal) => {
     const id = body?.id ?? query.get('id');
     if (path === 'machine') return json(machine);
@@ -358,6 +408,21 @@
         Architecture: 'aarch64',
         Warnings: [],
       });
+    if (path === 'diagnostics') {
+      const running = machine.state === 'running';
+      const up = containers.filter((c) => c.running).length;
+      return json({
+        facts: [
+          ['Bocker', '0.36.0 (darwin/arm64)'],
+          ['System', 'macOS 26.2'],
+          ['Engine', `Bocker VM (vfkit), ${machine.state}, 4 CPUs, 4096 MiB memory, 64 GiB disk`],
+        ],
+        info: running ? INFO(up, containers.length - up, images.length) : null,
+        problem: running ? null : 'The Bocker VM is stopped',
+        outdated: null,
+        homes: ['/Users/sam'],
+      });
+    }
     if (path === 'container') {
       const c = find(id);
       if (!c) return refuse(`No such container: ${id}`);

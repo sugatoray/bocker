@@ -12,6 +12,8 @@
 
 **Also for 0.37.0:** the CLI reference in `bocker ui` (branch `claude/project-thread-wo83ng`, on top of #293). The user chose a new tab with the page's own look. `npm run tour` still builds the page on its own. The page no longer loads Google Fonts. It changes files that go into the VM image. A longer menu made the VM shell page scroll, so the menu is tighter in a window up to 800 px high, and scrolls by itself beside the shell.
 
+**Diagnostics, for 0.37.0:** the version beside the name, and a section with a report to copy, on top of the CLI reference (branch `claude/project-thread-u6jeko`). The user asked for both. Hiding personal details by default, the facts before `bocker info` and the note about an older VM were added as suggestions. In Panes, the tenth section has the key 0. Not checked on a Mac or on Windows.
+
 ## Verification of 0.36.0
 
 - **Release commit on Linux.** The build prints `bocker 0.36.0`. All 704 Rust tests of the engine build passed (one is ignored), run as a regular user in a Cloud session. All 152 npm and 327 Python tests passed; the four that build or boot a VM image were skipped. The browser checks were not run again, because no interface file changed since the CI run on #291.

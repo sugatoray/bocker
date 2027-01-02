@@ -18,6 +18,7 @@
 
 import * as containers from './containers.js';
 import * as dashboard from './dashboard.js';
+import * as diagnostics from './diagnostics.js';
 import { ask, pull, run } from './dialogs.js';
 import { node } from './dom.js';
 import * as engine from './engine.js';
@@ -57,6 +58,7 @@ const SECTIONS = [
   { group: 'Registry', id: 'registry', title: 'My registry', mount: registry.mount },
   { group: 'System', id: 'engine', title: 'Engine', mount: engine.mount, local: true, command: 'bocker info' },
   { group: 'System', id: 'shell', title: 'VM shell', mount: shell.mount, local: true, vm: true },
+  { group: 'System', id: 'diagnostics', title: 'Diagnostics', mount: diagnostics.mount, command: 'bocker info' },
 ];
 const KEY = 'bocker-key';
 // How often to look again even without an event: times such as "Up 2 minutes".
@@ -66,6 +68,7 @@ const main = document.querySelector('#main');
 const nav = document.querySelector('#nav');
 const aside = document.querySelector('#command');
 const engineLine = document.querySelector('#engine');
+const version = document.querySelector('#version');
 
 let key = null;
 let machine = null;
@@ -164,6 +167,7 @@ function closed(message) {
   nav.hidden = true;
   aside.hidden = true;
   engineLine.textContent = '';
+  version.hidden = true;
   main.replaceChildren(
     node(
       'section',
@@ -209,8 +213,9 @@ function draw() {
   const [id, ...rest] = location.hash.slice(1).split('/');
   const section = offered().find((item) => item.id === id) ?? SECTIONS[0];
   const blocked = section.local && !ready();
-  // The dashboard and the notice about a stopped VM follow the VM.
-  const vm = blocked || section.mount === dashboard.mount ? `${api.vm.state} ${api.vm.failure}` : '';
+  // These sections and the notice about a stopped VM follow the VM.
+  const follows = [dashboard.mount, diagnostics.mount].includes(section.mount);
+  const vm = blocked || follows ? `${api.vm.state} ${api.vm.failure}` : '';
   const now = `${section.id}/${rest.join('/')} ${vm}`;
   list.mark();
   if (now === shown) return;
@@ -238,6 +243,8 @@ function drawCommand(section, blocked, name) {
 function describe() {
   engineLine.textContent = dashboard.title(api.vm.state);
   engineLine.dataset.state = ready() ? 'on' : 'off';
+  version.hidden = !machine.version;
+  version.textContent = `v${machine.version}`;
 }
 
 let refreshing = null;

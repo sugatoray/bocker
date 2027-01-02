@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use anyhow::Result;
 use clap::Args;
 
-use super::human_size;
+use super::commands::human_size;
 use crate::{
     builder::cache,
     image::{Label, prune::Filters},

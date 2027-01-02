@@ -9,9 +9,9 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 
-use super::folders;
 use super::server::Reply;
 use super::upstream::{Streaming, Upstream, read_whole};
+use super::{diagnostics, folders};
 use crate::bridge::http::{self, Request};
 use crate::machine::Driver;
 
@@ -87,6 +87,7 @@ fn get(upstream: &Upstream, path: &str, query: &str) -> Answered {
         "/api/volumes" => pass("/volumes"),
         "/api/networks" => pass("/networks"),
         "/api/info" => pass("/info"),
+        "/api/diagnostics" => Ok(diagnostics::report(upstream)),
         "/api/logs" => {
             let id = name(id)?;
             let source = upstream.stream(
@@ -303,7 +304,10 @@ impl Read for Frames {
 
 fn machine_state(upstream: &Upstream) -> Answered {
     let Some(driver) = upstream.machine() else {
-        return Ok(Reply::json(200, &json!({ "state": "none" })));
+        return Ok(Reply::json(
+            200,
+            &json!({ "state": "none", "version": diagnostics::VERSION }),
+        ));
     };
     let current =
         crate::machine::current(driver).map_err(|error| Reply::error(500, format!("{error:#}")))?;
@@ -312,6 +316,7 @@ fn machine_state(upstream: &Upstream) -> Answered {
         200,
         &json!({
             "state": current.state,
+            "version": diagnostics::VERSION,
             "cpus": settings.map(|settings| settings.cpus),
             "memory": settings.map(|settings| settings.memory),
             "disk": settings.map(|settings| settings.disk),
