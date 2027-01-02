@@ -609,7 +609,7 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 ### `compose up`, `run`, `exec`, `stop` and `restart`
 
 - **Docker:**
-  - `up` has a menu with keys, colors, `--wait`, `--watch` and `--no-deps`.
+  - `up` has a menu with keys, colors, `--watch` and `--no-deps`.
   - `restart` has a `--no-deps` option.
   - `stop` and `restart` use only the services of the active profiles.
 - **Bocker:**

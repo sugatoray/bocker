@@ -1200,6 +1200,9 @@ With `system service --forward` beside it, `docker build` on the host builds in 
 - `--dry-run` says what a command would do and changes nothing. It asks the registry only whether the images exist. `run`, `exec` and `attach` in the foreground and `wait` don't work with it.
 - `--project-directory` sets the folder for relative paths. `--progress quiet` prints no steps. `--ansi` sets the colors of `logs`.
 - `up` can select services, build or pull images, and replace containers. See [Changed services](#changed-services).
+- `up --wait` runs in the background, and returns when all containers run, or are healthy if they have a health check.
+  - It gives exit status 1 if one is unhealthy or ends, and leaves the containers. One that another service waits for to complete can end with status 0.
+  - `--wait-timeout 60` gives up after 60 seconds.
 - `create` makes the containers, and `start` starts them. `up --no-start` does the same as `create`.
 - `stop` stops services in reverse dependency order. `restart` starts them again in dependency order. `-t` sets the seconds before a kill.
 - `kill` sends SIGKILL, or the signal of `-s`. `pause` and `unpause` stop and continue the processes.
