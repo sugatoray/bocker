@@ -1,20 +1,15 @@
 //! What a service becomes: its image, networks, volumes and container.
 
-use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    path::Path,
-};
+use std::{cmp::Reverse, path::Path};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use serde_yaml_ng::Value;
 
 use super::{
     dependencies::{self, Awaited},
     model::{
         Arguments, Environment, ExtraHosts, Healthcheck, OneOrMany, Port, Project, Service,
-        ServiceNetwork, ServiceNetworks, bind_source, scalar, volume_mapping,
+        ServiceNetwork, ServiceNetworks, scalar,
     },
     project::Loaded,
     variables::{self, Variables},
@@ -80,7 +75,7 @@ impl Service {
     /// The networks a service joins, by priority and then in declaration
     /// order. A service with
     /// neither `networks` nor `network_mode` joins the project default.
-    pub fn attachments(&self, project: &str, name: &str) -> Result<Vec<Attachment>> {
+    pub fn attachments(&self, project: &Project, name: &str) -> Result<Vec<Attachment>> {
         if self.network_mode.is_some() {
             return Ok(Vec::new());
         }
@@ -106,7 +101,7 @@ impl Service {
             .into_iter()
             .map(|(network, options)| {
                 Ok(Attachment {
-                    network: format!("{project}_{network}"),
+                    network: project.network_name(&network),
                     aliases: std::iter::once(name.to_owned())
                         .chain(options.aliases)
                         .collect(),
@@ -149,21 +144,8 @@ impl Service {
             command = entry;
             first
         });
-        let mut mounts = Vec::with_capacity(self.volumes.len());
-        for mount in &self.volumes {
-            let (source, target) = volume_mapping(mount)?;
-            let source = if bind_source(source) {
-                loaded.directory.join(source).display().to_string()
-            } else {
-                let options = match loaded.project.volumes.get(source) {
-                    Some(Some(volume)) => volume.options()?,
-                    _ => BTreeMap::new(),
-                };
-                project_volume(store, project, source, options)?
-            };
-            mounts.push(format!("{source}:{target}"));
-        }
-        let mut attachments = self.attachments(project, name)?;
+        let [mounts, mount_specs] = self.mounts(store, loaded)?;
+        let mut attachments = self.attachments(&loaded.project, name)?;
         let primary = (!attachments.is_empty()).then(|| attachments.remove(0));
         let network = match (&primary, self.network_mode.as_deref()) {
             (Some(primary), _) => primary.network.as_str(),
@@ -196,6 +178,7 @@ impl Service {
                 .map(Port::publish)
                 .collect::<Result<_>>()?,
             mounts,
+            mount_specs,
             group_add: self
                 .group_add
                 .iter()
@@ -220,44 +203,6 @@ impl Service {
     }
 }
 
-/// Returns the store volume `<project>_<volume>` for a Compose volume,
-/// creating it and moving in data from the legacy `volumes/<project>/<volume>`
-/// directory on first use.
-fn project_volume(
-    store: &Store,
-    project: &str,
-    volume: &str,
-    options: BTreeMap<String, String>,
-) -> Result<String> {
-    let name = format!("{project}_{volume}");
-    let labels = BTreeMap::from([
-        ("com.docker.compose.project".to_owned(), project.to_owned()),
-        ("com.docker.compose.volume".to_owned(), volume.to_owned()),
-    ]);
-    let _lock = store.lock()?;
-    let (created, new) = store.ensure_volume(Some(&name), labels, options.clone())?;
-    // A volume's options are fixed when it is created.
-    ensure!(
-        new || created.options == options,
-        "volume {name} exists with other driver options; remove it (bocker compose down --volumes, or bocker volume rm {name}) to create it from the Compose file"
-    );
-    let legacy_root = store.root.join("volumes").join(project);
-    let legacy = legacy_root.join(volume);
-    if legacy.is_dir() && !legacy_root.join("volume.json").exists() {
-        if fs::read_dir(&created.mountpoint)?.next().is_none() {
-            for entry in fs::read_dir(&legacy)? {
-                let entry = entry?;
-                fs::rename(entry.path(), created.mountpoint.join(entry.file_name()))
-                    .with_context(|| format!("migrate Compose volume {volume}"))?;
-            }
-        }
-        fs::remove_dir_all(&legacy)?;
-        // Leave the project directory if other legacy volumes remain.
-        let _ = fs::remove_dir(&legacy_root);
-    }
-    Ok(name)
-}
-
 /// Waits for the dependencies of `service` that have a condition.
 pub fn await_dependencies(
     store: &Store,
@@ -280,40 +225,4 @@ pub fn await_dependencies(
         })
         .collect();
     dependencies::wait(store, awaited, cancelled)
-}
-
-/// Creates the project's networks that `services` use, keeping existing ones.
-pub fn ensure_networks(
-    store: &Store,
-    project: &Project,
-    name: &str,
-    services: &[&str],
-) -> Result<()> {
-    let used: BTreeSet<&str> = services
-        .iter()
-        .flat_map(|service| project.services[*service].network_names())
-        .collect();
-    let _lock = store.lock()?;
-    for network in used {
-        let full = format!("{name}_{network}");
-        if store.find_network(&full).is_ok() {
-            continue;
-        }
-        let options = project.networks.get(network).and_then(Option::as_ref);
-        let mut labels = options.map(|o| o.labels.clone()).unwrap_or_default();
-        labels.insert("com.docker.compose.project".into(), name.into());
-        labels.insert("com.docker.compose.network".into(), network.into());
-        store.create_network(
-            &full,
-            crate::networks::NewNetwork {
-                driver: "bridge".into(),
-                labels,
-                internal: options.is_some_and(|o| o.internal),
-                attachable: options.is_some_and(|o| o.attachable),
-                ..Default::default()
-            },
-        )?;
-        eprintln!("Network {full} Created");
-    }
-    Ok(())
 }

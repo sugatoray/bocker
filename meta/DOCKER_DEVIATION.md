@@ -454,6 +454,13 @@ Docker listens on all interfaces, but Bocker listens on loopback by default.
 - **Why:** Bocker does not remove a volume that another container uses.
 - **To get Docker's behavior:** remove the other container first.
 
+### Compose secrets and configs
+
+- **Docker:** gives a secret or config from `environment` or `content` its `uid` and `gid`. It refuses them in a service with `read_only: true`. It ignores `uid`, `gid` and `mode` for a `file` without a message.
+- **Bocker:** the file belongs to root in the container, with a warning about another `uid` or `gid`. They also work with `read_only: true`. Bocker warns that a `file` keeps its owner and mode.
+- **Why:** files of a container belong to one user without root. Bocker writes the files before it starts the container, so a read-only root does not prevent it.
+- **To get Docker's behavior:** a `mode` of 0444, which is the default, lets each user read the file.
+
 ## Container lifecycle and output
 
 ### Restart after reboot

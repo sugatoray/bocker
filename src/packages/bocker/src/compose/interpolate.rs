@@ -209,10 +209,22 @@ fn cast(text: String, path: &[String]) -> Result<Value, String> {
             _,
             "read_only" | "privileged" | "init" | "tty" | "stdin_open",
         ]
+        | ["services", _, "volumes", "[]", "read_only"]
+        | ["services", _, "volumes", "[]", "bind", "create_host_path"]
+        | ["services", _, "volumes", "[]", "volume", "nocopy"]
+        | [
+            "networks" | "volumes" | "secrets" | "configs",
+            _,
+            "external",
+        ]
         | ["services", _, "healthcheck", "disable"]
         | ["services", _, "depends_on", _, "required" | "restart"]
         | ["services", _, "env_file", "[]", "required"]
-        | ["networks", _, "internal" | "attachable"] => match text.to_ascii_lowercase().as_str() {
+        | [
+            "networks",
+            _,
+            "internal" | "attachable" | "enable_ipv4" | "enable_ipv6",
+        ] => match text.to_ascii_lowercase().as_str() {
             "true" | "y" | "yes" | "on" => Ok(Value::Bool(true)),
             "false" | "n" | "no" | "off" => Ok(Value::Bool(false)),
             _ => Err(format!("invalid boolean: {text}")),

@@ -3,7 +3,7 @@ use std::{
     fs,
     io::{self, BufRead, BufReader, Read, Write},
     net::TcpListener,
-    os::unix::fs::PermissionsExt,
+    os::unix::{fs::PermissionsExt, net::UnixStream},
     path::Path,
     process::{Command, Output, Stdio},
     sync::{
@@ -908,7 +908,8 @@ fn through_the_vm_the_password_stays_in_the_hosts_store() {
         .unwrap(),
     );
     for _ in 0..500 {
-        if socket.exists() {
+        // The file is there before the agent listens.
+        if UnixStream::connect(&socket).is_ok() {
             break;
         }
         thread::sleep(Duration::from_millis(20));

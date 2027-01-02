@@ -9,7 +9,7 @@ use super::{
     cli::Compose,
     interpolate,
     merge::{self, Source},
-    model::{Project, bind_source, order, scalar, volume_mapping},
+    model::{Project, order, scalar},
     profiles,
     variables::Variables,
 };
@@ -159,33 +159,7 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
         !project.services.is_empty(),
         "Compose requires at least one service"
     );
-    for volume in project.volumes.keys() {
-        ensure!(
-            volume
-                .as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_alphanumeric)
-                && volume
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte)),
-            "invalid Compose volume name {volume:?}"
-        );
-    }
-    for (volume, config) in &project.volumes {
-        if let Some(config) = config {
-            config
-                .options()
-                .with_context(|| format!("volume {volume}"))?;
-        }
-    }
-    for (network, options) in &project.networks {
-        crate::networks::validate_name(network)
-            .with_context(|| format!("Compose network {network}"))?;
-        if let Some(driver) = options.as_ref().and_then(|o| o.driver.as_deref()) {
-            crate::networks::check_driver(driver)
-                .with_context(|| format!("Compose network {network}"))?;
-        }
-    }
+    project.settle_resources()?;
     for (name, service) in &mut project.services {
         service
             .settle(name, &variables, &directory)
@@ -207,7 +181,7 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
             );
         }
         service
-            .attachments("project", name)
+            .attachments(&project, name)
             .with_context(|| format!("service {name}"))?;
         ensure!(
             service.image.is_some() || service.build.is_some(),
@@ -229,13 +203,9 @@ pub fn load_project(options: &Compose) -> Result<Loaded> {
         if let Some(user) = &service.user {
             crate::containers::users::validate(user).with_context(|| format!("service {name}"))?;
         }
-        for mount in &service.volumes {
-            let (source, _) = volume_mapping(mount)?;
-            ensure!(
-                bind_source(source) || project.volumes.contains_key(source),
-                "service {name} refers to undefined volume {source:?}"
-            );
-        }
+        service
+            .check_resources(&project)
+            .with_context(|| format!("service {name}"))?;
         for port in &service.ports {
             port.publish()
                 .with_context(|| format!("invalid port in service {name}"))?;

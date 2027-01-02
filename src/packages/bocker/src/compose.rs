@@ -18,6 +18,7 @@ mod model;
 mod profiles;
 mod project;
 mod ps;
+mod resources;
 mod run;
 mod service;
 mod settings;

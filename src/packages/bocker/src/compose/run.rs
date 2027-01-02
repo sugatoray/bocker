@@ -13,7 +13,8 @@ use serde_yaml_ng::Value;
 use super::{
     model::{Arguments, Environment, bind_source, volume_mapping},
     project::Loaded,
-    service::{await_dependencies, ensure_networks},
+    resources::ensure_networks,
+    service::await_dependencies,
     up::{Hooks, Start, lock_project, selection},
     variables::Variables,
 };
@@ -255,7 +256,7 @@ pub fn run(store: &Store, mut loaded: Loaded, mut options: Run) -> Result<i32> {
         let own = volume_mapping(volume)
             .is_ok_and(|(source, _)| !bind_source(source) && volumes.iter().any(|v| v == source));
         if own {
-            config.volumes.push(volume.clone());
+            config.volumes.push(volume.clone().into());
         }
         !own
     });

@@ -301,6 +301,13 @@ pub struct NewNetwork {
     pub attachable: bool,
 }
 
+impl NewNetwork {
+    /// Checks the addresses without a look at other networks.
+    pub(crate) fn check(&self) -> Result<()> {
+        ipam::configure(self, &[]).map(drop)
+    }
+}
+
 /// What the holder needs to wire and resolve a container on one network:
 /// its address, and the names it answers to there (container name,
 /// network-scoped aliases and short ID, as in Docker).
