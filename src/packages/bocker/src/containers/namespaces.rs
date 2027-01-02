@@ -195,6 +195,17 @@ impl Namespaces {
     }
 }
 
+impl Container {
+    /// The IDs of the containers whose namespaces it joins.
+    pub fn joined(&self) -> impl Iterator<Item = &str> {
+        let modes = self.requested.as_ref().map(|r| &r.namespaces);
+        modes
+            .into_iter()
+            .flat_map(|modes| [container(&modes.ipc), container(&modes.pid)])
+            .flatten()
+    }
+}
+
 /// A running container whose namespaces another one joins.
 struct Target {
     record: Container,

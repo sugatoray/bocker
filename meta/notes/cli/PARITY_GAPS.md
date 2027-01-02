@@ -72,6 +72,8 @@ These stay until somebody needs them.
 | Labels of Compose containers | Also `image`, `version` and `depends_on` | Without them | None yet |
 | `yes \| head -n 1` in a container | Prints one line | Also prints “Broken pipe”, because the processes of a container ignore SIGPIPE. youki does that, so this needs a patch of youki | None yet |
 | `compose config --no-interpolate` | Some lists and maps stay as they are | The same values, some in the long form | None |
+| `compose up --scale web=-1`, `scale web=-1` | Exit status 0 | An error | None |
+| `compose up --exit-code-from web` with several containers of `web`, if the first ends at once | Starts them all | Does not start the rest, because it starts one after the other | None |
 | `compose --dry-run` | Two lines for each step, such as `Stopping` and `Stopped` | Only the result | [H5](#3-to-discuss) |
 | `top CONTAINER aux`, `top -o user` | Work | “unsupported” | 40.7 |
 | `docker ps -s` through Bocker's Engine API | Real sizes | No sizes | 40.1 |
@@ -114,7 +116,6 @@ The maintainer answered these on 1 January 2027.
 | No. | Subject | Answer | Item |
 | --- | --- | --- | --- |
 | H1 | Compose `extends` and `include` | Build | 39.9 |
-| H1 | Compose scaling, with `--index` | Build | 39.10 |
 | H1 | Compose `up --wait` | Build | 39.11 |
 | H1 | Compose `watch` | Build | 39.12 |
 | H1 | Compose `init` | Build | 39.2 |

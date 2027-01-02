@@ -471,7 +471,8 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 | `settings.rs` | The settings that are also options of `run`, and how they become those options |
 | `resources.rs` | Volumes, networks, secrets and configs: their types, and how a service gets them |
 | `service.rs` | Turns a service into the options of a container |
-| `owned.rs` | Which containers belong to which service, which are orphans, and whether a service changed since its container was made |
+| `scale.rs` | How many containers a service has: the settings, `--scale` and the command `scale` |
+| `owned.rs` | Which containers belong to which service, with their numbers, which are orphans, and whether a service changed since its container was made |
 | `config.rs`, `build.rs`, `pull.rs`, `create.rs`, `up.rs`, `run.rs`, `lifecycle.rs`, `rm.rs`, `down.rs`, `ps.rs`, `logs.rs`, `stats.rs` | The commands. `build.rs` also has the settings of `build`, `run.rs` has `exec`, and `lifecycle.rs` has `start`, `stop`, `restart`, `pause`, `unpause` and `kill` |
 | `files.rs` | The commands `cp`, `export`, `commit`, `attach` and `push` |
 | `report.rs` | The small commands that only show something: `images`, `ls`, `port`, `top`, `events`, `version`, `volumes` and `wait` |
@@ -479,9 +480,11 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 The label `com.docker.compose.config-hash` of a container has the hash of its service. If you change how Bocker writes a setting of a service, this hash changes, and the next `up` replaces the containers. Thus leave out a new setting that is not set (`skip_serializing_if`). What `config` prints makes no difference: it comes from the document, not from the types.
 
+A service can have several containers. Ask `service_containers` for them, and don't make a name from the service: the lowest number can be another one than 1. `Start::prepare` in `up.rs` decides which containers stay, are replaced or go, before the first one changes. The number of containers is not in the hash, so another number replaces none.
+
 With `--dry-run`, a command says what it would do and changes nothing. Each place that changes the store or a container asks `dry_run()` first. If you add such a place, do the same, and add the command to `compose_dry_run.rs`, which checks that no file changed.
 
-`compose_settings.rs` tests the settings, `compose_builds.rs` those of `build`, `compose_resources.rs` the volumes, networks, secrets and configs, and `compose_includes.rs` `extends` and `include`. `compose_config.rs` tests what `config` prints, and `compose_dry_run.rs` the options of `compose` itself. `compose_commands.rs` tests what `config`, `build` and `down` print, `compose_lifecycle.rs` the commands and options that create, replace and remove containers, and `compose_reports.rs` those that only look at them, such as `ps` and `logs`. Such a command goes into `Action::reports`, so that it also works with `-p` and without a file. Put the tests of a new command there or in a suite of its own.
+`compose_settings.rs` tests the settings, `compose_builds.rs` those of `build`, `compose_resources.rs` the volumes, networks, secrets and configs, and `compose_includes.rs` `extends` and `include`. `compose_config.rs` tests what `config` prints, and `compose_dry_run.rs` the options of `compose` itself. `compose_commands.rs` tests what `config`, `build` and `down` print, `compose_lifecycle.rs` the commands and options that create, replace and remove containers, `compose_scaling.rs` several containers for a service, and `compose_reports.rs` those that only look at them, such as `ps` and `logs`. Such a command goes into `Action::reports`, so that it also works with `-p` and without a file. Put the tests of a new command there or in a suite of its own.
 
 **Rules for `lifecycle.rs`:**
 

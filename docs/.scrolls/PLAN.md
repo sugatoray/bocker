@@ -40,7 +40,7 @@ The [roadmap](../../meta/notes/cli/ROADMAP.md) has the size, files, order and ru
 - [x] 39.7 (for 0.39.0): `config` prints only what is set, and has Docker's options. `--project-directory`, `--progress`, `--ansi`, `--parallel`, `--dry-run`.
 - [x] 39.8 (for 0.39.0): `cp`, `export`, `commit`, `attach`, `push`.
 - [x] 39.9 (for 0.39.0): Compose `extends` and `include`, as in Docker's merge rules.
-- [ ] 39.10 (for 0.39.0): Compose scaling: `up --scale`, `scale`, the settings `scale` and `deploy.replicas`, and `--index` to choose one container. Containers get numbers, as in Docker.
+- [x] 39.10 (for 0.39.0): Compose scaling: `up --scale`, `scale`, the settings `scale` and `deploy.replicas`, and `--index` to choose one container. Containers get numbers, as in Docker.
 - [ ] 39.11 (for 0.39.0): `up --wait` and `--wait-timeout`.
 - [ ] 39.12 (for 0.39.0): `watch` and `up --watch`, with the setting `develop.watch`: `sync`, `rebuild`, `restart` and the actions that combine them.
 - [ ] 40.1 (for 0.40.0): Engine API: `/containers/{id}/stats`, and `size` in the container list, so that `docker stats` and `docker ps -s` work.

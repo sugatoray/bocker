@@ -65,6 +65,8 @@ pub fn containers(
     Ok(services
         .into_iter()
         .filter_map(|service| existing.remove(service))
+        .flatten()
+        .map(|container| container.record)
         .collect())
 }
 
@@ -96,37 +98,42 @@ pub fn stop_or_restart(
 
 /// Starts the containers of the services and of what they depend on.
 pub fn start(store: &Store, loaded: &Loaded, names: &[String]) -> Result<()> {
-    let Loaded { project, name, .. } = loaded;
+    let Loaded { project, .. } = loaded;
     project.require(names)?;
     let existing = loaded.service_containers(store)?;
     let mut services = order(project, names)?;
-    // Nobody asked for the service of a profile that never started.
     services.retain(|service| {
-        !names.is_empty()
-            || existing.contains_key(*service)
-            || project.services[*service].profiles.is_empty()
+        let config = &project.services[*service];
+        // Nobody asked for the service of a profile that never started.
+        existing.contains_key(*service)
+            || (config.replicas() > 0 && (!names.is_empty() || config.profiles.is_empty()))
     });
     let services = services
         .into_iter()
         .map(|service| {
-            let container = existing
+            let containers = existing
                 .get(service)
                 .with_context(|| format!("service {service:?} has no container to start"))?;
-            Ok((service, container))
+            Ok((service, containers))
         })
         .collect::<Result<Vec<_>>>()?;
-    for (service, container) in services {
-        if dry_run() {
-            if !active(store, container)? {
+    for (service, containers) in services {
+        let mut waited = false;
+        for container in containers.iter().map(|container| &container.record) {
+            let runs = active(store, container)?;
+            if dry_run() {
+                if !runs {
+                    say(format_args!("Container {} Started", container.name));
+                }
+                continue;
+            }
+            if !runs && !waited {
+                await_dependencies(store, loaded, service, &|| false)?;
+                waited = true;
+            }
+            if owned::start(store, &container.name)? {
                 say(format_args!("Container {} Started", container.name));
             }
-            continue;
-        }
-        if !active(store, container)? {
-            await_dependencies(store, project, name, service, &|| false)?;
-        }
-        if owned::start(store, &container.name)? {
-            say(format_args!("Container {} Started", container.name));
         }
     }
     Ok(())

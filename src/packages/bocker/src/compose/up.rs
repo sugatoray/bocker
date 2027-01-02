@@ -2,7 +2,6 @@
 //! the command.
 
 use std::{
-    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     fs,
     time::Duration,
@@ -16,14 +15,14 @@ use super::{
     attached::{self, Interrupted},
     build,
     create::Creation,
-    dry_run,
+    down, dry_run,
     lifecycle::check_timeout,
     model::{Project, order},
-    owned::{self, active},
+    owned::{self, Numbered, active},
     project::Loaded,
     quiet,
     resources::ensure_networks,
-    say,
+    say, scale,
     service::await_dependencies,
     tell,
 };
@@ -91,17 +90,18 @@ pub struct Up {
 /// What a start reports to, and whether it should go on.
 pub struct Hooks<'a> {
     pub cancelled: &'a dyn Fn() -> bool,
-    /// Called with a service and its container before that is started.
-    pub starting: &'a dyn Fn(&str, &str) -> Result<()>,
-    pub started: &'a dyn Fn(&str),
+    /// Called with a container before it is started.
+    pub starting: &'a dyn Fn(&str) -> Result<()>,
+    /// Called with a container that runs, and whether it did not before.
+    pub started: &'a dyn Fn(&str, bool),
 }
 
 impl Hooks<'_> {
     pub fn none() -> Self {
         Self {
             cancelled: &|| false,
-            starting: &|_, _| Ok(()),
-            started: &|_| (),
+            starting: &|_| Ok(()),
+            started: &|_, _| (),
         }
     }
 }
@@ -193,6 +193,23 @@ pub fn selection(loaded: &mut Loaded, names: &[String]) -> Result<Vec<String>> {
     Ok(selected)
 }
 
+/// One of the containers that a service will have.
+struct Replica {
+    number: u32,
+    name: String,
+    old: Option<Container>,
+    /// Whether the old container stays.
+    kept: bool,
+}
+
+/// What happens to the containers of a service.
+struct Step<'a> {
+    service: &'a str,
+    replicas: Vec<Replica>,
+    /// Those that are too many, which go first.
+    surplus: Vec<Container>,
+}
+
 /// The start of some services of a project.
 pub struct Start<'a> {
     store: &'a Store,
@@ -201,10 +218,9 @@ pub struct Start<'a> {
     /// The services that the command is about, or none for all.
     named: &'a [String],
     /// The services' containers from before.
-    existing: BTreeMap<String, Container>,
+    existing: BTreeMap<String, Vec<Numbered>>,
     plan: Plan,
-    /// The services whose containers were replaced.
-    replaced: RefCell<BTreeSet<&'a str>>,
+    steps: Vec<Step<'a>>,
 }
 
 impl<'a> Start<'a> {
@@ -222,7 +238,7 @@ impl<'a> Start<'a> {
             named,
             existing: loaded.service_containers(store)?,
             plan,
-            replaced: RefCell::default(),
+            steps: Vec::new(),
         })
     }
 
@@ -235,45 +251,127 @@ impl<'a> Start<'a> {
     }
 
     /// Builds and pulls the images of the containers to create, and those
-    /// that can have changed since a container was made.
-    pub fn prepare_images(&self) -> Result<()> {
+    /// that can have changed since a container was made. Then it decides what
+    /// happens to each container.
+    pub fn prepare(&mut self) -> Result<()> {
         for service in self.services {
-            if let Some(container) = self.existing.get(service) {
-                let keeps = self.recreate(service) == Recreate::Never
-                    || (self.recreate(service) == Recreate::Changed
-                        && !self.may_change(service, container)?);
-                if keeps {
-                    continue;
-                }
+            if !self.keeps_all(service)? {
+                self.loaded
+                    .prepare_image(self.store, service, self.plan.images)?;
             }
-            self.loaded
-                .prepare_image(self.store, service, self.plan.images)?;
+        }
+        let mut existing = std::mem::take(&mut self.existing);
+        // The services whose first container becomes another one.
+        let mut moved = BTreeSet::new();
+        for service in self.services {
+            let old = existing.remove(service).unwrap_or_default();
+            let step = self.step(service, old, &mut moved)?;
+            self.steps.push(step);
         }
         Ok(())
     }
 
+    /// Whether no container is created, whatever the images turn out to be.
+    fn keeps_all(&self, service: &str) -> Result<bool> {
+        let wanted = self.loaded.project.services[service].replicas() as usize;
+        let containers = self.existing.get(service).map_or(&[][..], Vec::as_slice);
+        if containers.len() < wanted {
+            return Ok(false);
+        }
+        Ok(wanted == 0
+            || match self.recreate(service) {
+                Recreate::Never => true,
+                Recreate::Always => false,
+                Recreate::Changed => !self.may_change(service, containers)?,
+            })
+    }
+
     /// Whether the image of an existing container can become another one.
-    fn may_change(&self, service: &str, container: &Container) -> Result<bool> {
+    fn may_change(&self, service: &str, containers: &[Numbered]) -> Result<bool> {
         let config = &self.loaded.project.services[service];
         let Images { build, pull, .. } = self.plan.images;
         let pull = pull.map_or_else(|| config.pull_policy(), Ok)?;
-        Ok(matches!(pull, PullPolicy::Always)
-            || build == Some(true)
-            || config.always_builds()
-            || self.loaded.outdated(self.store, service, container)?)
+        if matches!(pull, PullPolicy::Always) || build == Some(true) || config.always_builds() {
+            return Ok(true);
+        }
+        for container in containers {
+            if self.loaded.outdated(self.store, service, container)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
-    /// Whether a new container takes the place of this one.
-    fn replaces(&self, service: &str, container: &Container) -> Result<bool> {
-        Ok(match self.recreate(service) {
-            Recreate::Never => false,
-            Recreate::Always => true,
-            Recreate::Changed => {
-                let replaced = self.replaced.borrow();
-                let shares = self.loaded.project.services[service].shares_with();
-                shares.iter().any(|name| replaced.contains(name.as_str()))
-                    || self.loaded.outdated(self.store, service, container)?
-            }
+    /// Decides which of the `old` containers of a service stay, are replaced
+    /// or go, and the numbers of the new ones.
+    fn step(
+        &self,
+        service: &'a str,
+        old: Vec<Numbered>,
+        moved: &mut BTreeSet<&'a str>,
+    ) -> Result<Step<'a>> {
+        let config = &self.loaded.project.services[service];
+        let recreate = self.recreate(service);
+        let shares = config.shares_with();
+        let replaced = recreate == Recreate::Always
+            || (recreate == Recreate::Changed
+                && shares.iter().any(|name| moved.contains(name.as_str())));
+        let first = old.first().map(|container| container.record.id.clone());
+        let highest = old.last().map_or(0, |container| container.number);
+        let mut found = Vec::with_capacity(old.len());
+        for container in old {
+            let replaced = replaced
+                || (recreate == Recreate::Changed
+                    && self.loaded.outdated(self.store, service, &container)?);
+            found.push((replaced, container));
+        }
+        // Those that are still right stay, and then those with low numbers.
+        found.sort_by_key(|(replaced, container)| (*replaced, container.number));
+        let wanted = config.replicas() as usize;
+        let surplus = found.split_off(wanted.min(found.len()));
+        found.sort_by_key(|(_, container)| container.number);
+        let mut replicas: Vec<Replica> = found
+            .into_iter()
+            .map(|(replaced, Numbered { number, record })| Replica {
+                number,
+                name: if replaced {
+                    self.loaded.container(service, number)
+                } else {
+                    record.name.clone()
+                },
+                old: Some(record),
+                kept: !replaced,
+            })
+            .collect();
+        let missing = (wanted - replicas.len()) as u32;
+        replicas.extend((1..=missing).map(|next| Replica {
+            number: highest + next,
+            name: self.loaded.container(service, highest + next),
+            old: None,
+            kept: false,
+        }));
+        let stays = |replica: &Replica| {
+            replica.kept && replica.old.as_ref().map(|old| &old.id) == first.as_ref()
+        };
+        if first.is_some() && !replicas.first().is_some_and(stays) {
+            moved.insert(service);
+        }
+        Ok(Step {
+            service,
+            replicas,
+            surplus: surplus
+                .into_iter()
+                .rev()
+                .map(|(_, container)| container.record)
+                .collect(),
+        })
+    }
+
+    /// The containers that there will be, with their services.
+    fn containers(&self) -> impl DoubleEndedIterator<Item = (&'a str, &str)> {
+        self.steps.iter().flat_map(|step| {
+            let replicas = step.replicas.iter();
+            replicas.map(|replica| (step.service, replica.name.as_str()))
         })
     }
 
@@ -300,9 +398,10 @@ impl<'a> Start<'a> {
         let Loaded { project, name, .. } = self.loaded;
         ensure_networks(self.store, project, name, &names)?;
         let mut created = Vec::new();
-        let result = names
+        let result = self
+            .steps
             .iter()
-            .try_for_each(|service| self.start(service, hooks, &mut created));
+            .try_for_each(|step| self.start(step, hooks, &mut created));
         if let Err(error) = &result
             && !error.is::<Interrupted>()
         {
@@ -319,62 +418,67 @@ impl<'a> Start<'a> {
         result
     }
 
-    fn start(&self, service: &'a str, hooks: &Hooks, created: &mut Vec<String>) -> Result<()> {
+    fn start(&self, step: &Step, hooks: &Hooks, created: &mut Vec<String>) -> Result<()> {
         let Self { store, loaded, .. } = self;
-        let Loaded { project, name, .. } = loaded;
+        let service = step.service;
         ensure!(!(hooks.cancelled)(), Interrupted);
-        let existing = self.existing.get(service);
-        let container = match existing {
-            Some(container) if !self.replaces(service, container)? => container.name.clone(),
-            _ => self.create(service, existing, created)?,
-        };
+        for container in &step.surplus {
+            down::remove(store, &container.name, self.plan.timeout, false)?;
+        }
+        for replica in step.replicas.iter().filter(|replica| !replica.kept) {
+            self.create(service, replica, created)?;
+        }
         if !self.plan.start {
             return Ok(());
         }
-        if dry_run() {
-            let runs = match existing {
-                Some(old) if !self.replaced.borrow().contains(service) => active(store, old)?,
-                _ => false,
-            };
-            let state = if runs { "Running" } else { "Started" };
-            say(format_args!("Container {container} {state}"));
-            return Ok(());
+        for (place, replica) in step.replicas.iter().enumerate() {
+            let container = &replica.name;
+            if dry_run() {
+                let runs = match &replica.old {
+                    Some(old) if replica.kept => active(store, old)?,
+                    _ => false,
+                };
+                let state = if runs { "Running" } else { "Started" };
+                say(format_args!("Container {container} {state}"));
+                continue;
+            }
+            ensure!(!(hooks.cancelled)(), Interrupted);
+            (hooks.starting)(container)?;
+            if place == 0 {
+                await_dependencies(store, loaded, service, hooks.cancelled)?;
+            }
+            let started = owned::start(store, container)?;
+            (hooks.started)(container, started);
         }
-        (hooks.starting)(service, &container)?;
-        await_dependencies(store, project, name, service, hooks.cancelled)?;
-        owned::start(store, &container)?;
-        (hooks.started)(&container);
         Ok(())
     }
 
-    /// Creates the container of a service, in place of `old` if there is one.
-    fn create(
-        &self,
-        service: &'a str,
-        old: Option<&Container>,
-        created: &mut Vec<String>,
-    ) -> Result<String> {
+    /// Creates a container of a service, in place of the old one if there is
+    /// one.
+    fn create(&self, service: &str, replica: &Replica, created: &mut Vec<String>) -> Result<()> {
         let Self { store, loaded, .. } = self;
+        let Replica {
+            number, name, old, ..
+        } = replica;
         if dry_run() {
-            let container = loaded.container(service);
             let state = if old.is_some() {
-                self.replaced.borrow_mut().insert(service);
                 "Recreated"
             } else {
                 "Created"
             };
-            say(format_args!("Container {container} {state}"));
-            return Ok(container);
+            say(format_args!("Container {name} {state}"));
+            return Ok(());
         }
-        let mut options = loaded.create_options(store, service)?;
-        options.labels.extend(loaded.service_labels(service)?);
+        let mut options = loaded.create_options(store, service, *number)?;
+        options
+            .labels
+            .extend(loaded.service_labels(service, *number)?);
         if let Some(old) = old {
             if !self.plan.renew_volumes {
                 options.kept_volumes = self.anonymous_volumes(old)?;
             }
             stop_soon(store, &old.name, self.plan.timeout)?;
             store.remove(&old.name)?;
-            self.replaced.borrow_mut().insert(service);
         }
         let container = loaded.create(store, service, &options)?;
         if old.is_some() {
@@ -385,7 +489,7 @@ impl<'a> Start<'a> {
                 say(format_args!("Container {container} Created"));
             }
         }
-        Ok(container)
+        Ok(())
     }
 }
 
@@ -415,8 +519,9 @@ pub fn would_pull(
 }
 
 impl Loaded {
-    pub fn container(&self, service: &str) -> String {
-        self.project.services[service].name(&self.name, service)
+    /// The name of the container of a service with this number.
+    pub fn container(&self, service: &str, number: u32) -> String {
+        self.project.services[service].name(&self.name, service, number)
     }
 
     pub fn resolve_environment(&mut self, service: &str) -> Result<()> {
@@ -472,8 +577,8 @@ impl Loaded {
         ensure(PullPolicy::Never)
     }
 
-    pub fn create_options(&self, store: &Store, service: &str) -> Result<Create> {
-        self.project.services[service].create(store, self, service)
+    pub fn create_options(&self, store: &Store, service: &str, number: u32) -> Result<Create> {
+        self.project.services[service].create(store, self, service, number)
     }
 
     /// Creates a container for a service and joins it to the service's other
@@ -505,7 +610,9 @@ impl Loaded {
 
 pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
     check_timeout(options.timeout)?;
+    let scales = scale::options(&options.creation.scale)?;
     let selected = selection(&mut loaded, &options.services)?;
+    loaded.project.set_replicas(&scales, &selected)?;
     let project = &loaded.project;
     let watched: Vec<&String> = options
         .attach
@@ -534,8 +641,8 @@ pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
         start: !options.no_start,
         timeout: options.timeout,
     };
-    let start = Start::new(store, &loaded, &selected, &options.services, plan)?;
-    start.prepare_images()?;
+    let mut start = Start::new(store, &loaded, &selected, &options.services, plan)?;
+    start.prepare()?;
     loaded.settle_orphans(store, creation.remove_orphans, options.timeout)?;
     if options.no_start {
         start.run(&Hooks::none())?;
@@ -553,41 +660,41 @@ pub fn run(store: &Store, mut loaded: Loaded, options: Up) -> Result<i32> {
     if options.detach {
         start.run(&Hooks {
             cancelled: &|| false,
-            starting: &|_, _| Ok(()),
-            started: &|container| tell(container),
+            starting: &|_| Ok(()),
+            started: &|container, _| tell(container),
         })?;
         return Ok(0);
     }
-    let named =
-        |service: &String| options.services.is_empty() || options.services.contains(service);
-    let shown = |service: &String| {
-        !options.no_attach.contains(service)
+    let has = |names: &[String], service: &str| names.iter().any(|name| name == service);
+    let named = |service: &str| options.services.is_empty() || has(&options.services, service);
+    let shown = |service: &str| {
+        !has(&options.no_attach, service)
             && if options.attach.is_empty() {
                 options.attach_dependencies || named(service)
             } else {
-                options.attach.contains(service)
+                has(&options.attach, service)
             }
     };
-    let chosen = |service: &String| options.exit_code_from.as_ref() == Some(service);
+    let chosen = |service: &str| options.exit_code_from.as_deref() == Some(service);
     let prefix = format!("{}-", loaded.name);
-    let services = selected
-        .iter()
-        .filter(|service| shown(service) || chosen(service))
-        .map(|service| {
-            let container = loaded.container(service);
-            let label = container.strip_prefix(&prefix).unwrap_or(&container);
-            attached::Watched {
-                service: service.clone(),
-                label: label.to_owned(),
-                shown: shown(service),
-            }
+    let services = start
+        .containers()
+        .filter(|(service, _)| shown(service) || chosen(service))
+        .map(|(service, container)| attached::Watched {
+            service: service.to_owned(),
+            container: container.to_owned(),
+            label: container
+                .strip_prefix(&prefix)
+                .unwrap_or(container)
+                .to_owned(),
+            shown: shown(service),
         })
         .collect();
-    let stop: Vec<String> = selected
-        .iter()
+    let stop: Vec<String> = start
+        .containers()
         .rev()
-        .filter(|service| named(service) || chosen(service))
-        .map(|service| loaded.container(service))
+        .filter(|(service, _)| named(service) || chosen(service))
+        .map(|(_, container)| container.to_owned())
         .collect();
     let abort = if options.abort_on_container_failure {
         attached::Abort::OnFailure

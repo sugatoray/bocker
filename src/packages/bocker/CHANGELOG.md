@@ -34,6 +34,7 @@ they are listed under **Changed** or **Removed** with a note.
 - Compose files can use `extends`, which takes the settings of a service from the same or another file, and `include`, which adds other Compose files to the project, with their own folder and variables. On macOS and Windows, this needs the new VM image.
 - `compose config` has all options of Docker, such as `--format json`, `--services`, `--images`, `--variables`, `--hash`, `--no-interpolate`, `--resolve-image-digests` and `-o FILE`, and prints only the services that you name. On macOS and Windows, this needs the new VM image.
 - `compose` has `--dry-run`, which says what a command would do and changes nothing, `--project-directory`, `--progress quiet`, which prints no steps, `--ansi never` or `always` for colors, and `--parallel`, which makes no difference. The long form of `ports` works too. On macOS and Windows, this needs the new VM image.
+- **Several containers for a Compose service:** `compose up --scale web=3`, `compose scale web=3`, and the settings `scale` and `deploy.replicas`, as in Docker. `exec`, `cp`, `export`, `commit`, `attach` and `port` take `--index` to choose a container. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 
@@ -49,6 +50,7 @@ they are listed under **Changed** or **Removed** with a note.
 ### Fixed
 
 - A container no longer ignores the signals that the caller of Bocker ignores. In a container that a script started with `bocker run -d … &`, or that `nohup` started, `trap` in a shell did nothing for SIGINT or SIGHUP, and a program without a handler did not end at them. The same holds for `exec`, health checks and `RUN` steps. On macOS and Windows, this needs the new VM image.
+- `compose up` replaces a container that shares processes or memory (`pid` or `ipc`) with a container that is gone. Before, it failed to start. On macOS and Windows, this needs the new VM image.
 
 ## [0.38.0] - 2027-01-02
 

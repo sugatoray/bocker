@@ -609,15 +609,15 @@ This entry is about `--pid`, `--ipc`, `--userns`, `--cgroup-parent` and `--oom-s
 ### `compose up`, `run`, `exec`, `stop` and `restart`
 
 - **Docker:**
-  - `up` has a menu with keys, colors, `--scale`, `--wait`, `--watch` and `--no-deps`.
-  - `exec`, `run` and `restart` have `--index`, `--quiet` and `--no-deps` options.
+  - `up` has a menu with keys, colors, `--wait`, `--watch` and `--no-deps`.
+  - `restart` has a `--no-deps` option.
   - `stop` and `restart` use only the services of the active profiles.
 - **Bocker:**
   - `up` has no menu, colors or those options. It builds and pulls all images before it starts a container.
-  - The options `--index`, `--quiet` and `restart --no-deps` give an error.
+  - The option `restart --no-deps` gives an error.
   - `stop` and `restart` use the services of all profiles, as `down` does.
   - `exec -d` returns after the command starts, and gives exit status 1 if it cannot start.
-- **Why:** a service has one container, because scaling is not implemented. The other options are not implemented.
+- **Why:** the other options are not implemented.
 - **To get Docker's behavior:** name the services for `stop` and `restart`.
 
 ### `compose cp` and `push`

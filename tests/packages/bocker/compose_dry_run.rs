@@ -239,6 +239,39 @@ fn a_dry_run_leaves_the_containers_alone() {
     shop.ok(&["down", "-v"]);
 }
 
+#[test]
+fn a_dry_run_scales_nothing() {
+    let shop = Shop::new();
+    let fresh = lines(&[
+        "Container shop-db-1 Created",
+        "Container shop-db-1 Started",
+        "Container shop-web-1 Created",
+        "Container shop-web-2 Created",
+        "Container shop-web-1 Started",
+        "Container shop-web-2 Started",
+    ]);
+    for args in [&["scale", "web=2"][..], &["up", "-d", "--scale", "web=2"]] {
+        let messages = shop.says(args);
+        assert!(messages.ends_with(&fresh), "{messages}");
+    }
+    let messages = shop.says(&["create", "--scale", "web=2"]);
+    assert!(messages.contains("Container shop-web-2 Created"));
+    assert!(!messages.contains("Started"), "{messages}");
+
+    shop.ok(&["up", "-d", "--scale", "web=3"]);
+    let fewer = lines(&[
+        "Container shop-web-3 Removed",
+        "Container shop-web-2 Removed",
+        "Container shop-web-1 Running",
+    ]);
+    assert!(shop.says(&["scale", "web=1"]).ends_with(&fewer));
+    assert!(shop.says(&["up", "-d"]).ends_with(&fewer));
+    assert!(
+        shop.says(&["scale", "web=4"])
+            .contains("Container shop-web-4 Created")
+    );
+}
+
 fn both_reversed(state: &str) -> String {
     lines(&[
         &format!("Container shop-db-1 {state}"),

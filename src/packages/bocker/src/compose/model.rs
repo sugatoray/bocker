@@ -39,13 +39,13 @@ pub struct Project {
 }
 
 impl Project {
-    /// The name of a service's container.
+    /// The name of the first container of a service.
     pub fn container(&self, service: &str) -> Result<String> {
         let found = self.services.get(service);
         let config = found
             .or_else(|| self.inactive.get(service))
             .with_context(|| format!("no such service: {service}"))?;
-        Ok(config.name(self.name.as_deref().unwrap_or_default(), service))
+        Ok(config.name(self.name.as_deref().unwrap_or_default(), service, 1))
     }
 }
 
@@ -201,6 +201,8 @@ pub struct Service {
     pub pull_policy: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deploy: Option<Deploy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale: Option<i64>,
 }
 
 /// A Compose value written as one string or a list of them.

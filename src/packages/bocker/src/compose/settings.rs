@@ -9,7 +9,7 @@ use serde_yaml_ng::{Mapping, Value};
 
 use super::{
     interpolate::key_text,
-    model::{OneOrMany, Project, Service, scalar},
+    model::{OneOrMany, Service, scalar},
     variables::Variables,
 };
 use crate::{
@@ -141,13 +141,13 @@ pub struct Logging {
     options: Pairs,
 }
 
-/// `deploy`, of which only the limits and the restart policy matter without
-/// Swarm.
+/// `deploy`, of which only the number of containers, the limits and the
+/// restart policy matter without Swarm.
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Deploy {
     #[serde(skip_serializing_if = "Option::is_none")]
-    replicas: Option<i64>,
+    pub replicas: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     resources: Option<DeployResources>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -211,11 +211,8 @@ struct DeployRestart {
 }
 
 impl Deploy {
-    fn check(&self, service: &str) -> Result<()> {
-        ensure!(
-            matches!(self.replicas, None | Some(1)),
-            "deploy.replicas: a service has one container in Bocker"
-        );
+    /// Warns about the settings that have no effect.
+    fn check(&self, service: &str) {
         for (key, value) in [
             ("endpoint_mode", &self.endpoint_mode),
             ("labels", &self.labels),
@@ -230,7 +227,6 @@ impl Deploy {
                 );
             }
         }
-        Ok(())
     }
 
     /// The restart policy, as `restart` has it.
@@ -314,7 +310,7 @@ impl Service {
             *port = Value::String(key_text(port));
         }
         if let Some(deploy) = &self.deploy {
-            deploy.check(name)?;
+            deploy.check(name);
             if let Some(policy) = deploy.restart() {
                 if let Some(own) = self.restart.as_ref().filter(|own| **own != policy) {
                     eprintln!(
@@ -407,27 +403,28 @@ impl Service {
     fn shared_mode(
         &self,
         mode: &Option<String>,
-        project: &Project,
+        container: &dyn Fn(&str) -> Result<String>,
         parse: fn(&str) -> Result<String>,
     ) -> Result<Option<String>> {
         let Some(mode) = mode else { return Ok(None) };
         let mode = match mode.strip_prefix(OF_SERVICE) {
-            Some(service) => format!("{OF_CONTAINER}{}", project.container(service)?),
+            Some(service) => format!("{OF_CONTAINER}{}", container(service)?),
             None => mode.clone(),
         };
         parse(&mode).map(Some)
     }
 
     /// The options that don't depend on the store or the folder of the
-    /// project.
-    pub fn options(&self, project: &Project) -> Result<Create> {
+    /// project. `container` names the container of a service that this one
+    /// shares something with.
+    pub fn options(&self, container: &dyn Fn(&str) -> Result<String>) -> Result<Create> {
         let hostname = |name: &Option<String>| name.as_deref().map(parse_hostname).transpose();
         let volumes_from = |from: &String| {
             let from = match from.strip_prefix(OF_CONTAINER) {
                 Some(container) => container.to_owned(),
                 None => {
                     let (service, mode) = from.split_once(':').unwrap_or((from, ""));
-                    format!("{}:{mode}", project.container(service)?)
+                    format!("{}:{mode}", container(service)?)
                 }
             };
             mounts::parse_volumes_from(from.trim_end_matches(':'))
@@ -466,8 +463,8 @@ impl Service {
             health: self.health_options(),
             runtime: self.runtime_options()?,
             namespaces: Namespaces {
-                ipc: self.shared_mode(&self.ipc, project, namespaces::ipc)?,
-                pid: self.shared_mode(&self.pid, project, namespaces::pid)?,
+                ipc: self.shared_mode(&self.ipc, container, namespaces::ipc)?,
+                pid: self.shared_mode(&self.pid, container, namespaces::pid)?,
                 uts: mode(&self.uts, namespaces::uts)?,
                 cgroupns: mode(&self.cgroup, namespaces::cgroupns)?,
                 userns: mode(&self.userns_mode, namespaces::userns)?,

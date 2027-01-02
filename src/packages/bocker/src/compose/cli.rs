@@ -10,7 +10,7 @@ use super::{
     lifecycle::{self, stop_or_restart},
     logs,
     project::{find_project, load_project},
-    ps, pull, report, rm, run, stats, up,
+    ps, pull, report, rm, run, scale, stats, up,
 };
 use crate::store::Store;
 
@@ -88,6 +88,8 @@ pub enum Action {
     Up(up::Up),
     /// Create the containers of the services without starting them
     Create(create::CreateServices),
+    /// Change how many containers services have
+    Scale(scale::Scale),
     /// Start the containers of the services, and of what they depend on
     Start { services: Vec<String> },
     /// Run a one-off command in a new container of a service
@@ -232,6 +234,7 @@ pub fn execute(store: &Store, options: Compose) -> Result<i32> {
         Action::Pull(options) => pull::run(store, loaded, &options)?,
         Action::Up(options) => return up::run(store, loaded, options),
         Action::Create(options) => create::run(store, loaded, &options)?,
+        Action::Scale(options) => scale::run(store, loaded, &options)?,
         Action::Start { services } => lifecycle::start(store, &loaded, &services)?,
         Action::Run(options) => return run::run(store, loaded, *options),
         Action::Exec(options) => return run::exec(store, &loaded, options),

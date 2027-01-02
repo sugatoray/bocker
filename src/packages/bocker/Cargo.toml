@@ -91,6 +91,10 @@ name = "compose_resources"
 path = "../../../tests/packages/bocker/compose_resources.rs"
 
 [[test]]
+name = "compose_scaling"
+path = "../../../tests/packages/bocker/compose_scaling.rs"
+
+[[test]]
 name = "compose_dry_run"
 path = "../../../tests/packages/bocker/compose_dry_run.rs"
 

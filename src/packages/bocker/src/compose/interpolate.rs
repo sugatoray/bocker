@@ -194,7 +194,7 @@ fn cast(text: String, path: &[String]) -> Result<Value, String> {
         [
             "services",
             _,
-            "pids_limit" | "cpu_shares" | "cpu_period" | "cpu_quota" | "oom_score_adj",
+            "pids_limit" | "cpu_shares" | "cpu_period" | "cpu_quota" | "oom_score_adj" | "scale",
         ]
         | ["services", _, "healthcheck", "retries"]
         | ["services", _, "ulimits", _]
