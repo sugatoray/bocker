@@ -353,7 +353,7 @@ bocker ui
 
 Your browser opens a dashboard. On macOS and Windows, it shows whether the Bocker VM runs, with a button to start or stop it. From the page you can:
 
-- Run, start, stop and delete containers, follow their logs, and see how much CPU and memory they use.
+- Run, start, stop and delete containers, follow their logs, open a terminal in them, and see how much CPU and memory they use.
 - Pull and delete images, and search Docker Hub.
 - Create and delete volumes and networks.
 - See the images in your [local registry](#run-a-local-registry), and delete tags.
@@ -371,6 +371,7 @@ The page is at `http://127.0.0.1:7070`, and only on this computer. Press Ctrl+C 
 - **If `BOCKER_HOST` is set:** the page shows the Bocker VM of this computer if `BOCKER_HOST` names that one. For any other address, `bocker ui` stops with an error. Run `unset BOCKER_HOST`, or remove it from your shell's startup file.
 - **Your folders:** a container that you run from the page gets none of them, unless you add them in the Run dialog. Bocker asks again before it shares your whole home folder.
 
+- **Terminal in a container:** the **Terminal** tab on a container's page runs `bash` or `sh` in it, as the container's user. The container must run and have a shell. The terminal ends when you close the page.
 - **VM shell:** it runs as the VM's user `bocker`, not as root. It can read and change your home folder (on Windows, your drives), so it asks first. It ends when you close the page. A command that you put in the background can go on until the VM stops. After you update Bocker, a VM from before 0.35.0 has no shell until you update the VM too; the page says how.
 - **Theme:** the gear has **Lights Out** (the default), **Lights Out Green**, **Lights Out Mint**, **Evergreen** and **Panes**. Each browser remembers its own choice.
 - **High contrast:** a switch behind the gear draws a thin line around every part and makes text stronger, in every theme.

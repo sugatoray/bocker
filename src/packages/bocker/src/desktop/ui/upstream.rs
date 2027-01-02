@@ -122,7 +122,16 @@ impl Upstream {
         self.stream_with("POST", path, &header, &Value::Null)
     }
 
-    /// `headers` are whole lines.
+    /// Starts a command whose input goes over the same connection, through the
+    /// writer.
+    pub fn attach(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<(Streaming, Box<dyn Write + Send>), Reply> {
+        self.exchange("POST", path, "", body)
+    }
+
     fn stream_with(
         &self,
         method: &str,
@@ -130,6 +139,22 @@ impl Upstream {
         headers: &str,
         body: &Value,
     ) -> Result<Streaming, Reply> {
+        let (mut source, writer) = self.exchange(method, path, headers, body)?;
+        source.body = Box::new(Held {
+            body: source.body,
+            _writer: writer,
+        });
+        Ok(source)
+    }
+
+    /// `headers` are whole lines.
+    fn exchange(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &str,
+        body: &Value,
+    ) -> Result<(Streaming, Box<dyn Write + Send>), Reply> {
         let mut link = self.connect()?;
         let body = if body.is_null() {
             Vec::new()
@@ -149,15 +174,14 @@ impl Upstream {
             .and_then(|()| link.writer.flush())
             .and_then(|()| http::read_answer(&mut reader));
         match answer.and_then(|answer| Ok((answer.body(reader)?, answer))) {
-            Ok((body, answer)) => Ok(Streaming {
-                answer,
-                body: Box::new(Held {
+            Ok((body, answer)) => {
+                let body = Box::new(Closing {
                     body,
-                    _writer: link.writer,
                     stop: link.stop.clone(),
-                }),
-                stop: link.stop,
-            }),
+                });
+                let stop = link.stop;
+                Ok((Streaming { answer, body, stop }, link.writer))
+            }
             Err(error) => {
                 (link.stop)();
                 Err(Reply::error(
@@ -184,20 +208,31 @@ pub fn read_whole(body: impl Read) -> Result<Vec<u8>, Reply> {
     }
 }
 
-/// An answer's body, with its connection open until it is dropped.
-struct Held<R> {
-    body: R,
+/// An answer's body, with its writer open until it is dropped.
+struct Held {
+    body: Box<dyn Read + Send>,
     _writer: Box<dyn Write + Send>,
-    stop: Stop,
 }
 
-impl<R: Read> Read for Held<R> {
+impl Read for Held {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         self.body.read(buffer)
     }
 }
 
-impl<R> Drop for Held<R> {
+/// An answer's body, which closes its connection when it is dropped.
+struct Closing<R> {
+    body: R,
+    stop: Stop,
+}
+
+impl<R: Read> Read for Closing<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.body.read(buffer)
+    }
+}
+
+impl<R> Drop for Closing<R> {
     fn drop(&mut self) {
         (self.stop)();
     }

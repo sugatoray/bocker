@@ -16,6 +16,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 mod api;
+mod container_shell;
 mod create;
 mod diagnostics;
 mod folders;

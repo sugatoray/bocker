@@ -1,10 +1,11 @@
-//! A shell inside the Bocker VM for the page. What it writes streams back as
+//! A shell inside the Bocker VM or a container for the page. What it writes streams back as
 //! the answer to one request; what the user types comes in requests of their
 //! own. So each part passes the checks of every other request, which the
 //! browser's WebSocket couldn't: it sends no key in a header.
 //!
-//! The guest's agent runs the shell, as it runs commands: as the VM's
+//! The guest's agent runs the VM's shell, as it runs commands: as the VM's
 //! `bocker` user, who isn't root, but who reaches the folders the VM shares.
+//! The Engine API runs the one in a container (see `container_shell.rs`).
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -12,6 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
+use super::container_shell::{self, Open};
 use super::server::{Reply, secret};
 use super::upstream::{self, Link, Stop, Upstream};
 use crate::bridge::client;
@@ -31,6 +33,8 @@ const HANG_UP: u8 = 1;
 struct Shell {
     writer: Mutex<Box<dyn Write + Send>>,
     stop: Stop,
+    /// `None` for the VM's shell.
+    container: Option<container_shell::Shell>,
 }
 
 impl Shell {
@@ -38,7 +42,30 @@ impl Shell {
         frame.write_to(&mut *self.writer.lock().unwrap())
     }
 
+    fn input(&self, text: &str) -> std::io::Result<()> {
+        if self.container.is_none() {
+            return self.send(&Frame::Stdin(text.as_bytes().to_vec()));
+        }
+        let mut writer = self.writer.lock().unwrap();
+        writer.write_all(text.as_bytes())?;
+        writer.flush()
+    }
+
+    fn resize(&self, size: Size) -> std::io::Result<()> {
+        match &self.container {
+            Some(shell) => {
+                shell.resize(size);
+                Ok(())
+            }
+            None => self.send(&Frame::Resize(size)),
+        }
+    }
+
     fn end(&self) {
+        if let Some(shell) = &self.container {
+            shell.end();
+            return (self.stop)();
+        }
         // vfkit may not tell the guest that this side left, so say it. A
         // write that is stuck holds the lock; closing ends that one.
         if let Ok(mut writer) = self.writer.try_lock() {
@@ -53,31 +80,107 @@ impl Shell {
 pub struct Shells(Mutex<BTreeMap<String, Arc<Shell>>>);
 
 impl Shells {
-    pub fn answer(self: &Arc<Self>, upstream: &Upstream, path: &str, body: &[u8]) -> Reply {
-        let Some(driver) = upstream.machine() else {
-            return Reply::error(404, "there is no Bocker VM here");
-        };
+    pub fn answer(self: &Arc<Self>, upstream: &Arc<Upstream>, path: &str, body: &[u8]) -> Reply {
         let Ok(body) = serde_json::from_slice::<Value>(body) else {
             return Reply::error(400, "the request needs a JSON object");
         };
-        let done = match path {
-            "/api/shell" => return self.open(upstream, driver, &body).unwrap_or_else(|no| no),
-            "/api/shell/input" => match body["data"].as_str() {
-                Some(text) => Frame::Stdin(text.as_bytes().to_vec()),
-                None => return Reply::error(400, "data must be text"),
-            },
-            "/api/shell/size" => match size(&body) {
-                Ok(size) => Frame::Resize(size),
-                Err(refusal) => return refusal,
-            },
-            _ => return Reply::error(404, "there is no such action"),
+        self.act(upstream, path, &body).unwrap_or_else(|no| no)
+    }
+
+    fn act(
+        self: &Arc<Self>,
+        upstream: &Arc<Upstream>,
+        path: &str,
+        body: &Value,
+    ) -> Result<Reply, Reply> {
+        let shell = || {
+            body["id"]
+                .as_str()
+                .and_then(|id| self.0.lock().unwrap().get(id).cloned())
+                .ok_or_else(ended)
         };
-        let shell = body["id"]
-            .as_str()
-            .and_then(|id| self.0.lock().unwrap().get(id).cloned());
-        match shell.map(|shell| shell.send(&done)) {
-            Some(Ok(())) => Reply::json(200, &json!({})),
-            _ => Reply::error(404, "that shell has ended"),
+        let done = match path {
+            "/api/shell" => {
+                let Some(driver) = upstream.machine() else {
+                    return Err(Reply::error(404, "there is no Bocker VM here"));
+                };
+                return self.open(upstream, driver, body);
+            }
+            "/api/shell/container" => return self.open_container(upstream, body),
+            "/api/shell/input" => {
+                let Some(text) = body["data"].as_str() else {
+                    return Err(Reply::error(400, "data must be text"));
+                };
+                shell()?.input(text)
+            }
+            "/api/shell/size" => {
+                let size = size(body)?;
+                shell()?.resize(size)
+            }
+            _ => return Err(Reply::error(404, "there is no such action")),
+        };
+        done.map(|()| Reply::json(200, &json!({})))
+            .map_err(|_| ended())
+    }
+
+    fn open_container(
+        self: &Arc<Self>,
+        upstream: &Arc<Upstream>,
+        body: &Value,
+    ) -> Result<Reply, Reply> {
+        let Open {
+            shell,
+            output,
+            input,
+            stop,
+        } = container_shell::open(upstream, body, size(body)?)?;
+        let shell = Arc::new(Shell {
+            writer: Mutex::new(input),
+            stop,
+            container: Some(shell),
+        });
+        let id = self.keep(&shell)?;
+        Ok(self.stream(id, shell, output))
+    }
+
+    /// Gives the shell one of the places, or ends it.
+    fn keep(&self, shell: &Arc<Shell>) -> Result<String, Reply> {
+        let refusal = match secret() {
+            Ok(id) => {
+                let mut open = self.0.lock().unwrap();
+                if open.len() < MAX_SHELLS {
+                    open.insert(id.clone(), shell.clone());
+                    return Ok(id);
+                }
+                Reply::error(
+                    429,
+                    format!("{MAX_SHELLS} shells are open already. Close one first."),
+                )
+            }
+            Err(error) => Reply::error(500, format!("{error:#}")),
+        };
+        shell.end();
+        Err(refusal)
+    }
+
+    fn stream(
+        self: &Arc<Self>,
+        id: String,
+        shell: Arc<Shell>,
+        reader: Box<dyn Read + Send>,
+    ) -> Reply {
+        let output = Output {
+            reader,
+            left: Vec::new().into(),
+            id: id.clone(),
+            shell: shell.clone(),
+            shells: self.clone(),
+        };
+        Reply::Stream {
+            content_type: "application/octet-stream",
+            headers: vec![("X-Bocker-Shell", id)],
+            body: Box::new(output),
+            stop: Arc::new(move || shell.end()),
         }
     }
 
@@ -110,26 +213,11 @@ impl Shells {
         let shell = Arc::new(Shell {
             writer: Mutex::new(writer),
             stop,
+            container: None,
         });
-        let id = secret().map_err(|error| Reply::error(500, format!("{error:#}")))?;
-        {
-            let mut open = self.0.lock().unwrap();
-            if open.len() >= MAX_SHELLS {
-                (shell.stop)();
-                return Err(Reply::error(
-                    429,
-                    format!("{MAX_SHELLS} shells are open already. Close one first."),
-                ));
-            }
-            open.insert(id.clone(), shell.clone());
-        }
-        let output = Output {
-            reader,
-            left: Vec::new().into(),
-            id: id.clone(),
-            shell: shell.clone(),
-            shells: self.clone(),
-        };
+        let id = self.keep(&shell)?;
+        // Before the first frame, so that a failure gives the place back.
+        let reply = self.stream(id, shell.clone(), reader);
         shell
             .send(&Frame::Hello(Hello {
                 version: VERSION,
@@ -140,13 +228,12 @@ impl Shells {
                 credentials: false,
             }))
             .map_err(|error| failed(&error))?;
-        Ok(Reply::Stream {
-            content_type: "application/octet-stream",
-            headers: vec![("X-Bocker-Shell", id)],
-            body: Box::new(output),
-            stop: Arc::new(move || shell.end()),
-        })
+        Ok(reply)
     }
+}
+
+fn ended() -> Reply {
+    Reply::error(404, "that shell has ended")
 }
 
 fn size(body: &Value) -> Result<Size, Reply> {
@@ -192,7 +279,7 @@ fn warning(driver: Driver) -> &'static str {
     }
 }
 
-/// The shell's output, unpacked from the agent's frames.
+/// The shell's output. That of the VM's is in the agent's frames.
 struct Output {
     reader: Box<dyn Read + Send>,
     left: std::collections::VecDeque<u8>,
@@ -203,6 +290,13 @@ struct Output {
 
 impl Read for Output {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if let Some(shell) = &self.shell.container {
+            let read = self.reader.read(buffer);
+            if let Ok(0) = read {
+                shell.is_over();
+            }
+            return read;
+        }
         while self.left.is_empty() {
             match Frame::read_from(&mut self.reader)? {
                 Some(Frame::Stdout(data) | Frame::Stderr(data)) => self.left = data.into(),

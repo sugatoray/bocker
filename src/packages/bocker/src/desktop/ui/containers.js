@@ -2,6 +2,7 @@
 // details.
 
 import { ago, button, facts, heading, keyed, live, nameOf, node, size, table } from './dom.js';
+import { panel } from './shell.js';
 import { percent, sentence, watch } from './usage.js';
 
 const on = (state) => state === 'running' || state === 'paused';
@@ -212,6 +213,17 @@ function details(element, container) {
   );
 }
 
+function terminal(element, api, container) {
+  return panel(element, api, {
+    key: container.Id,
+    who: container.Name.replace(/^\//, ''),
+    user: "You are the container's user.",
+    purpose: 'Run commands inside this container, while it runs.',
+    around: (note, start) => node('div', { className: 'shell-start' }, note, start),
+    open: (size, signal) => api.open('/api/shell/container', { ...size, container: container.Id }, signal),
+  });
+}
+
 function one(element, api, id) {
   const head = node('div', {});
   const error = node('p', { className: 'error', role: 'alert' });
@@ -220,7 +232,7 @@ function one(element, api, id) {
   let leave = () => {};
   let started = '';
   let chosen = 'Log';
-  const tabs = ['Log', 'Details'].map((title) => {
+  const tabs = ['Log', 'Terminal', 'Details'].map((title) => {
     const tab = node('button', { type: 'button', role: 'tab' }, title);
     tab.addEventListener('click', () => show(title));
     return tab;
@@ -234,6 +246,7 @@ function one(element, api, id) {
     body.replaceChildren();
     body.setAttribute('aria-label', title);
     if (title === 'Log') leave = logs(body, api, current.Id);
+    else if (title === 'Terminal') leave = terminal(body, api, current);
     else details(body, current);
   }
 

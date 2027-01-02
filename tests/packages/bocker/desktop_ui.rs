@@ -30,9 +30,15 @@ set_state() {
 RUN_PROCESS='import json, os, sys
 p = json.load(open(sys.argv[1]))["process"]
 os.execve("/bin/sh", p["args"], {"PATH": "/usr/bin:/bin"})'
+RUN_EXEC='import json, os, sys
+p = json.load(open(sys.argv[1]))
+os.execve(p["args"][0], p["args"], dict(e.split("=", 1) for e in p["env"]))'
 [ "$1" = "--root" ]
 root=$2
 shift 2
+# Where the runtime writes its messages.
+log=
+if [ "$1" = "--log" ]; then log=$2; shift 4; fi
 command=$1
 shift
 case "$command" in
@@ -52,6 +58,13 @@ case "$command" in
     while [ -f "$root/$name/state" ] && [ "$(/bin/cat "$root/$name/state")" != '{"status":"stopped"}' ]; do
       /bin/sleep 0.05
     done ;;
+  exec)
+    # The command runs on the host. As youki does for a program that isn't there.
+    if [ "$3" = bare ]; then
+      echo '{"level":"error","msg":"executable not found in $PATH"}' > "$log"
+      exit 255
+    fi
+    exec /usr/bin/python3 -c "$RUN_EXEC" "$2" ;;
   *) exit 0 ;;
 esac
 "#;
@@ -706,6 +719,119 @@ fn logs_stream_as_plain_text_and_end_with_the_reader() {
         assert!(Instant::now() < deadline, "the closed log is still read");
         thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// Reads the chunks of a shell's output until `wanted` is in it.
+fn read_until(stream: &mut TcpStream, seen: &mut String, wanted: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !seen.contains(wanted) {
+        assert!(Instant::now() < deadline, "no {wanted:?} in {seen:?}");
+        let mut buffer = [0; 1024];
+        let read = stream.read(&mut buffer).unwrap();
+        assert!(read > 0, "the shell ended without {wanted:?}: {seen:?}");
+        *seen += &String::from_utf8_lossy(&buffer[..read]);
+    }
+}
+
+#[test]
+fn opens_a_shell_in_a_container() {
+    let ui = Ui::start();
+    ui.image("local/web:v1");
+    let page = ui.page();
+    for name in ["web", "bare"] {
+        let form = json!({ "image": "local/web:v1", "name": name });
+        assert_eq!(page.post("/api/containers/run", form).status, 200);
+    }
+    let owned = page.headers();
+    let headers: Vec<_> = owned.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let path = "/api/shell/container";
+    let open = |id: &str| {
+        // Only the container and the size count.
+        let body = json!({ "container": id, "rows": 31, "cols": 97, "Cmd": ["/bin/false"], "Privileged": true });
+        let mut stream = ui.open("POST", path, &headers, &body.to_string());
+        let mut seen = String::new();
+        read_until(&mut stream, &mut seen, "\r\n\r\n");
+        let shell = seen
+            .lines()
+            .find_map(|line| line.strip_prefix("X-Bocker-Shell: "))
+            .unwrap_or_else(|| panic!("no shell: {seen}"))
+            .to_owned();
+        (stream, shell)
+    };
+    let typed = |shell: &str, text: &str| {
+        page.post("/api/shell/input", json!({ "id": shell, "data": text }))
+            .status
+    };
+
+    let (mut stream, shell) = open("web");
+    let mut seen = String::new();
+    // What the shell tells Bocker isn't for the user.
+    assert_eq!(
+        typed(&shell, "stty -echo; echo \"[$(stty size) $TERM]\"\n"),
+        200
+    );
+    read_until(&mut stream, &mut seen, "[31 97 xterm-256color]");
+    let first = seen.split("\r\n").nth(1).unwrap_or_default();
+    assert!(!first.trim().parse::<u32>().is_ok(), "{seen:?}");
+    let size = json!({ "id": shell, "rows": 20, "cols": 60 });
+    assert_eq!(page.post("/api/shell/size", size).status, 200);
+    typed(&shell, "stty size; echo pid=$$.\n");
+    read_until(&mut stream, &mut seen, "20 60");
+    read_until(&mut stream, &mut seen, ".\r\n");
+    let pid = seen.rsplit_once("pid=").unwrap().1;
+    let pid = pid.split_once('.').unwrap().0.to_owned();
+    let runs = |pid: &str| Path::new("/proc").join(pid).join("cmdline").exists();
+    assert!(runs(&pid));
+
+    // The page closes, and the shell ends with the program that runs in it.
+    typed(&shell, "sleep 1000 & echo job=$!.; wait\n");
+    read_until(&mut stream, &mut seen, "job=");
+    read_until(&mut stream, &mut seen, ".\r\n");
+    stream.shutdown(Shutdown::Both).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while runs(&pid) {
+        assert!(Instant::now() < deadline, "the shell still runs");
+        thread::sleep(Duration::from_millis(50));
+    }
+    while typed(&shell, "x") != 404 {
+        assert!(Instant::now() < deadline, "the shell still has its place");
+        thread::sleep(Duration::from_millis(50));
+    }
+
+    // One that the user ends is over for the page too.
+    let (mut stream, shell) = open("web");
+    typed(&shell, "exit\n");
+    let mut rest = Vec::new();
+    stream.read_to_end(&mut rest).unwrap();
+    assert!(rest.ends_with(b"0\r\n\r\n"), "{rest:?}");
+
+    // Only three at a time, as for the VM.
+    let held = [open("web"), open("web"), open("web")];
+    let ask = |id: &str| page.post(path, json!({ "container": id, "rows": 30, "cols": 90 }));
+    assert_eq!(ask("web").status, 429);
+    drop(held);
+
+    let refused = ask("none");
+    assert_eq!(refused.status, 404, "{}", refused.text());
+    assert_eq!(refused.json()["message"], "No such container: none");
+    assert_eq!(ask("../web").status, 400);
+    assert_eq!(page.post(path, json!({ "container": "web" })).status, 400);
+    while ask("bare").status == 429 {
+        assert!(Instant::now() < deadline, "the places stay taken");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let bare = ask("bare");
+    assert_eq!(bare.status, 409, "{}", bare.text());
+    let message = bare.json()["message"].to_string();
+    assert!(message.contains("has no shell"), "{message}");
+    page.post("/api/containers/stop", json!({ "id": "web" }));
+    let stopped = ask("web");
+    assert_eq!(stopped.status, 409, "{}", stopped.text());
+    assert!(
+        stopped.text().contains("is not running"),
+        "{}",
+        stopped.text()
+    );
 }
 
 #[test]
