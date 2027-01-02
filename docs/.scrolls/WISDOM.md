@@ -349,3 +349,13 @@ Best practices worth reusing.
 - To run real containers on a host with cgroup v1 and v2 together, unmount `/sys/fs/cgroup` in a mount namespace of your own and mount `cgroup2` there. A bind mount of `unified` over it also starts containers, but `RUN` steps fail, because youki finds the mount that is hidden now.
 - The user squashes each pull request of a stack. The next one then conflicts, unless GitHub rebases it by itself. GitHub does that at once for the branches above, up to the first one that conflicts. Repair that one with a merge of `master` whose files stay those of the branch, and wait for the new state before the next squash. Before the first squash, replay the whole stack locally and save the files that each step must give, so that each repair can be checked. If the branches form one straight line on `master`, without merge commits, GitHub rebases all of them, and no repair is needed. 0.38.0 went in this way.
 - If a release changes the changelog after the next stack began, every branch of that stack conflicts once.
+- An umask in a Compose file is a Go number: `027` is octal, and `27` is decimal.
+- The file of a socket exists before its program listens. A test must wait for a connection, not for the file.
+- The VM has a `HOME` of its own. `BOCKER_CLIENT_HOME` has that of the computer, which `~` in a Compose file means.
+- The hash of a Compose service comes from how Bocker writes its settings. Leave a new setting out when it is not set (`skip_serializing_if`), or the next `up` replaces every container.
+- A container can have a new run before the runtime says that it runs. A reader that follows its output must wait for the runtime first.
+- As in Docker, the `.env` of an included file reaches `${NAME}` in that file, `environment`, and secrets and configs from a variable. It doesn't reach `env_file`, `label_file`, or build arguments without a value.
+- Each place that changes the store or a container asks `dry_run()` first. `compose_dry_run.rs` checks that no file changed.
+- Ignored signals outlive the start of a program, so a container got those of Bocker's caller. Compare `SigIgn` in `/proc/self/status` when a `trap` does nothing.
+- The lowest number of a service's containers can be another one than 1. Ask `service_containers`, and don't make a name.
+- The shares of macOS and Windows carry no file events into the VM, so `compose watch` compares the files. Only the root of a container's user namespace can change the files of its other users.

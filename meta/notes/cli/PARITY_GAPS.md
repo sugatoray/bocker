@@ -40,7 +40,7 @@ These are also by design, by the maintainer's answers:
 | Command | Missing | Item |
 | --- | --- | --- |
 | `run`, `create` | `--log-opt` with `tag`, `labels`, `env`, `mode` and `max-buffer-size`, and the log drivers that send the output elsewhere, such as `syslog` | None yet |
-| `compose` | 5 commands and some options: see [Compose](#compose) | 39.x |
+| `compose` | A few options and settings: see [Compose](#compose) | None yet |
 | `load` | Several platforms in `--platform`, which need the whole index of an image | 40.5 |
 | `images --tree` | The whole command option | 40.5 |
 | `manifest`, `commit` | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | 40.8 |
