@@ -30,7 +30,6 @@ Concrete list of what is NOT implemented yet, or is a known partial/simplified i
 - An npm publish accepts a VM image run from before a change to a VM package's README. npm then gets the older README.
 - Shared networking on the bundled youki is checked in the VM image only. Not checked there: a host without `newuidmap`, and members after the network holder is killed.
 - `rmi` prints no `Untagged:` or `Deleted:` lines and accepts `NAME@sha256:…` only for images pulled that way. Such a reference stays when the repository's tag is removed.
-- The Engine API ignores `size` in container lists, so `docker ps -s` shows no real sizes.
 - `inspect` leaves some of Docker's fields empty (`LogPath`, `HostConfig.Mounts`, mount `Mode` and `Driver`), and `--type` has no `plugin` or Swarm types. An unknown nested template field prints `<no value>`. Template `range` over a map has a random order, and `range … else` always runs the `else` part. `ps` shows a container waiting to restart as `Exited` and lists only published ports.
 - Two containers can share namespaces only when both are on user-defined networks, or neither is. `--device` takes no limit such as `:r`. Only the log drivers `json-file`, `local` and `none` exist. `run` joins one network, and the long form has no `ip6=`, `link-local-ip=` or `driver-opt=`.
 - The Engine API's `create` doesn't take the options of `run` that came with 0.37.0 and 0.38.0 yet, such as `Devices`, `Sysctls`, `LogConfig` and `GwPriority` (item 40.2). It ignores `platform` for push, save and inspect.

@@ -29,6 +29,7 @@ pub(crate) mod inspect;
 mod pull;
 mod push;
 mod read;
+mod stats;
 mod stream;
 mod write;
 
@@ -691,6 +692,14 @@ impl Query {
             .map(|(_, v)| v.as_str())
     }
 
+    /// A yes or no, as Docker reads it: everything but these words is a yes.
+    fn flag(&self, name: &str, missing: bool) -> bool {
+        self.get(name).map_or(missing, |value| {
+            let value = value.trim().to_ascii_lowercase();
+            !matches!(value.as_str(), "" | "0" | "no" | "false" | "none")
+        })
+    }
+
     /// Every value of a parameter that may repeat.
     fn get_all(&self, name: &str) -> Vec<String> {
         self.0
@@ -732,6 +741,7 @@ fn route(method: &str, url: &str, request: &http::Request, root: &Path) -> Outco
     if let Some(result) = exec::route(method, path, &query, request, root)
         .or_else(|| stream::route(method, path, &query, request, root))
         .or_else(|| events::route(method, path, &query, root))
+        .or_else(|| stats::route(method, path, &query, root))
         .or_else(|| pull::route(method, path, &query, request, root))
         .or_else(|| images::route(method, path, &query, request, root))
         .or_else(|| push::route(method, path, &query, request, root))

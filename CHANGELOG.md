@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `docker stats` and `docker ps -s` work through the Engine API, with the real use and sizes of Bocker's containers. On macOS and Windows, this needs the new VM image.
+
 ### Fixed
 
 - On macOS, the first `pull`, `run` or `build` after the Bocker VM started could fail with `failed to lookup address information: Try again`, because the VM had no network yet. The VM now answers only when its network is up. Without a network, it starts after about 10 seconds. This needs the new VM image.
