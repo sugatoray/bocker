@@ -35,7 +35,8 @@ they are listed under **Changed** or **Removed** with a note.
 - `compose config` has all options of Docker, such as `--format json`, `--services`, `--images`, `--variables`, `--hash`, `--no-interpolate`, `--resolve-image-digests` and `-o FILE`, and prints only the services that you name. On macOS and Windows, this needs the new VM image.
 - `compose` has `--dry-run`, which says what a command would do and changes nothing, `--project-directory`, `--progress quiet`, which prints no steps, `--ansi never` or `always` for colors, and `--parallel`, which makes no difference. The long form of `ports` works too. On macOS and Windows, this needs the new VM image.
 - **Several containers for a Compose service:** `compose up --scale web=3`, `compose scale web=3`, and the settings `scale` and `deploy.replicas`, as in Docker. `exec`, `cp`, `export`, `commit`, `attach` and `port` take `--index` to choose a container. On macOS and Windows, this needs the new VM image.
-- `compose up --wait` starts the services in the background and returns when all of them run, or are healthy if they have a health check. It fails if one is unhealthy or ends, or after the seconds of `--wait-timeout`. On macOS and Windows, this needs the new VM image.
+- `compose up --wait` starts the services in the background and returns when all of them run, or are healthy if they have a health check. It fails if one is unhealthy or ends, or after the seconds of `--wait-timeout`. `compose start` has both options too. On macOS and Windows, this needs the new VM image.
+- `compose watch` and `compose up --watch` follow the files that `develop.watch` names. When one changes, Bocker copies it into the containers, builds the image again or restarts the service: `sync`, `rebuild`, `restart`, `sync+restart` and `sync+exec`, with `ignore`, `include`, `initial_sync` and `exec`. On macOS and Windows, this needs the new VM image.
 
 ### Changed
 

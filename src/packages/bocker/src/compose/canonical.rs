@@ -97,6 +97,20 @@ fn list(value: &mut Value) {
     }
 }
 
+/// The words of a command that is one text.
+fn words(value: &mut Value) {
+    if let Some(words) = value
+        .as_str()
+        .and_then(|text| shell_words::split(text).ok())
+    {
+        *value = words
+            .into_iter()
+            .map(Value::from)
+            .collect::<Vec<_>>()
+            .into();
+    }
+}
+
 trait Take {
     fn take(&mut self) -> Value;
 }
@@ -520,6 +534,27 @@ impl Form<'_> {
         }
     }
 
+    fn develop(&self, develop: &mut Value) {
+        let rules = develop.get_mut("watch").and_then(Value::as_sequence_mut);
+        for rule in rules.into_iter().flatten() {
+            let Value::Mapping(fields) = rule else {
+                continue;
+            };
+            change(fields, "path", |path| self.file(path));
+            change(fields, "include", list);
+            change(fields, "ignore", list);
+            if let Some(Value::Mapping(hook)) = fields.get_mut("exec") {
+                change(hook, "command", words);
+                change(hook, "user", text);
+                change(hook, "environment", |given| pairs(given, &Value::Null));
+                hook.retain(|_, value| !blank(value));
+            }
+            fields.retain(|_, value| !blank(value));
+            let order = ["path", "action", "target", "exec", "include", "ignore"];
+            *fields = sorted(std::mem::take(fields), &order);
+        }
+    }
+
     /// A service.
     pub fn service(&self, fields: &mut Mapping) {
         for (name, value) in fields.iter_mut() {
@@ -528,18 +563,8 @@ impl Form<'_> {
                 continue;
             }
             match name {
-                "command" | "entrypoint" => {
-                    if let Some(words) = value
-                        .as_str()
-                        .and_then(|text| shell_words::split(text).ok())
-                    {
-                        *value = words
-                            .into_iter()
-                            .map(Value::from)
-                            .collect::<Vec<_>>()
-                            .into();
-                    }
-                }
+                "command" | "entrypoint" => words(value),
+                "develop" => self.develop(value),
                 "build" => self.build(value),
                 "environment" => pairs(value, &Value::Null),
                 "env_file" => self.env_files(value),

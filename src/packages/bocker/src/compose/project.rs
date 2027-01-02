@@ -206,6 +206,9 @@ fn check(project: &Project) -> Result<()> {
             .attachments(project, name)
             .with_context(|| format!("service {name}"))?;
         service.check_replicas(name)?;
+        if let Some(develop) = &service.develop {
+            develop.check(name)?;
+        }
         ensure!(
             service.image.is_some() || service.build.is_some(),
             "service {name} needs image or build"

@@ -402,6 +402,14 @@ fn move_paths(service: &mut Mapping, directory: &Path) {
                 }
                 file => move_path(file, directory),
             },
+            Some("develop") => {
+                let rules = value.get_mut("watch").and_then(Value::as_sequence_mut);
+                for rule in rules.into_iter().flatten() {
+                    if let Value::Mapping(rule) = rule {
+                        move_field(rule, "path", directory);
+                    }
+                }
+            }
             Some("volumes") => {
                 for mount in value.as_sequence_mut().into_iter().flatten() {
                     move_mount(mount, directory);

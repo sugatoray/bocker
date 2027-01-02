@@ -11,7 +11,7 @@ use super::{
     project::Loaded,
     say,
     service::await_dependencies,
-    tell,
+    tell, up,
 };
 use crate::{containers::Container, image::config::normalize_signal, store::Store};
 
@@ -20,6 +20,18 @@ use crate::{containers::Container, image::config::normalize_signal, store::Store
 pub enum Order {
     Dependencies,
     Dependents,
+}
+
+#[derive(Args)]
+pub struct Start {
+    /// Wait until the containers run, or are healthy if they have a health
+    /// check
+    #[arg(long)]
+    wait: bool,
+    /// Seconds after which --wait gives up; 0 is no limit
+    #[arg(long, value_name = "SECONDS", allow_negative_numbers = true)]
+    wait_timeout: Option<i64>,
+    services: Vec<String>,
 }
 
 #[derive(Args)]
@@ -97,8 +109,9 @@ pub fn stop_or_restart(
 }
 
 /// Starts the containers of the services and of what they depend on.
-pub fn start(store: &Store, loaded: &Loaded, names: &[String]) -> Result<()> {
+pub fn start(store: &Store, loaded: &Loaded, options: &Start) -> Result<()> {
     let Loaded { project, .. } = loaded;
+    let names = &options.services;
     project.require(names)?;
     let existing = loaded.service_containers(store)?;
     let mut services = order(project, names)?;
@@ -117,7 +130,7 @@ pub fn start(store: &Store, loaded: &Loaded, names: &[String]) -> Result<()> {
             Ok((service, containers))
         })
         .collect::<Result<Vec<_>>>()?;
-    for (service, containers) in services {
+    for &(service, containers) in &services {
         let mut waited = false;
         for container in containers.iter().map(|container| &container.record) {
             let runs = active(store, container)?;
@@ -135,6 +148,18 @@ pub fn start(store: &Store, loaded: &Loaded, names: &[String]) -> Result<()> {
                 say(format_args!("Container {} Started", container.name));
             }
         }
+    }
+    if options.wait {
+        let containers = services.iter().flat_map(|(service, containers)| {
+            let names = containers.iter().map(|one| one.record.name.as_str());
+            names.map(|name| (*service, name))
+        });
+        up::wait(
+            store,
+            project,
+            containers,
+            options.wait_timeout.unwrap_or(0),
+        )?;
     }
     Ok(())
 }

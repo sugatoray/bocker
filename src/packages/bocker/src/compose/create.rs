@@ -30,7 +30,7 @@ pub struct Creation {
     quiet_pull: bool,
     /// Print nothing of a build, except the output of a step that fails
     #[arg(long)]
-    quiet_build: bool,
+    pub quiet_build: bool,
     /// Remove the containers of services that the files no longer have
     #[arg(long)]
     pub remove_orphans: bool,

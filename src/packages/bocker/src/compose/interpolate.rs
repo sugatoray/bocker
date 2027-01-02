@@ -223,6 +223,16 @@ fn cast(text: String, path: &[String]) -> Result<Value, String> {
             "external",
         ]
         | ["services", _, "healthcheck", "disable"]
+        | ["services", _, "develop", "watch", "[]", "initial_sync"]
+        | [
+            "services",
+            _,
+            "develop",
+            "watch",
+            "[]",
+            "exec",
+            "privileged",
+        ]
         | ["services", _, "depends_on", _, "required" | "restart"]
         | ["services", _, "env_file", "[]", "required"]
         | [

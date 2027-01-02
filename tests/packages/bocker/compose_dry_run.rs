@@ -381,3 +381,25 @@ fn config_prints_the_hash_that_up_compares() {
     assert_eq!(code, 1);
     assert!(error.contains("no such service: nope"), "{error}");
 }
+
+#[test]
+fn a_dry_run_does_not_watch() {
+    let shop = Shop::new();
+    shop.write(
+        "name: shop
+services:
+  web: {build: context, network_mode: none, develop: {watch: [{action: rebuild, path: context}]}}
+",
+    );
+    for (args, command) in [(&["watch"][..], "watch"), (&["up", "--watch"], "up")] {
+        let started = lines(&[
+            "Image shop-web:latest Built",
+            "Container shop-web-1 Created",
+            "Container shop-web-1 Started",
+            &format!(
+                "end of 'compose {command}' output, interactive run is not supported in dry-run mode"
+            ),
+        ]);
+        assert_eq!(shop.says(args), started);
+    }
+}

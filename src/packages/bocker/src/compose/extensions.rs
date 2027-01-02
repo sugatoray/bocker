@@ -81,6 +81,13 @@ fn drop_from_service(service: &mut Mapping) {
                 value,
             ) => each(value, drop_from),
             (Some("volumes"), value) => each(value, drop_from_mount),
+            (Some("develop"), Value::Mapping(develop)) => {
+                drop_from(develop);
+                if let Some(rules) = develop.get_mut("watch") {
+                    // `exec` is the only mapping in a rule.
+                    each(rules, drop_from_mount);
+                }
+            }
             _ => {}
         }
     }

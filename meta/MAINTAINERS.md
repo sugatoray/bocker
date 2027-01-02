@@ -472,6 +472,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 | `resources.rs` | Volumes, networks, secrets and configs: their types, and how a service gets them |
 | `service.rs` | Turns a service into the options of a container |
 | `scale.rs` | How many containers a service has: the settings, `--scale` and the command `scale` |
+| `develop.rs`, `watch.rs` | The setting `develop.watch` and which files it takes, and the command `watch`, which `up --watch` uses too |
 | `owned.rs` | Which containers belong to which service, with their numbers, which are orphans, and whether a service changed since its container was made |
 | `config.rs`, `build.rs`, `pull.rs`, `create.rs`, `up.rs`, `run.rs`, `lifecycle.rs`, `rm.rs`, `down.rs`, `ps.rs`, `logs.rs`, `stats.rs` | The commands. `build.rs` also has the settings of `build`, `run.rs` has `exec`, and `lifecycle.rs` has `start`, `stop`, `restart`, `pause`, `unpause` and `kill` |
 | `files.rs` | The commands `cp`, `export`, `commit`, `attach` and `push` |
@@ -482,9 +483,13 @@ The label `com.docker.compose.config-hash` of a container has the hash of its se
 
 A service can have several containers. Ask `service_containers` for them, and don't make a name from the service: the lowest number can be another one than 1. `Start::prepare` in `up.rs` decides which containers stay, are replaced or go, before the first one changes. The number of containers is not in the hash, so another number replaces none.
 
+`watch.rs` looks at the files again and again, and doesn't use inotify: the shares of macOS and Windows carry no events into the VM. It does not compare inodes, which a share can change. `files::update` copies into a container. The files of other users of the container are not open to the user who runs Bocker, so the helper process `internal-update-files` does the work in the user namespace of the container. The stand-in runtime has none, so only `workflows.sh` tests the owners. An error other than “not found” while it looks never counts as a deletion, because the share can be away for a moment.
+
+An attached `up` marks a service as disturbed (`Session::disturb`) while `watch` replaces or restarts its containers. Without this, the end of the old container would end the `up`.
+
 With `--dry-run`, a command says what it would do and changes nothing. Each place that changes the store or a container asks `dry_run()` first. If you add such a place, do the same, and add the command to `compose_dry_run.rs`, which checks that no file changed.
 
-`compose_settings.rs` tests the settings, `compose_builds.rs` those of `build`, `compose_resources.rs` the volumes, networks, secrets and configs, and `compose_includes.rs` `extends` and `include`. `compose_config.rs` tests what `config` prints, and `compose_dry_run.rs` the options of `compose` itself. `compose_commands.rs` tests what `config`, `build` and `down` print, `compose_lifecycle.rs` the commands and options that create, replace and remove containers, `compose_scaling.rs` several containers for a service, `compose_waiting.rs` `up --wait`, and `compose_reports.rs` those that only look at them, such as `ps` and `logs`. Such a command goes into `Action::reports`, so that it also works with `-p` and without a file. Put the tests of a new command there or in a suite of its own.
+`compose_settings.rs` tests the settings, `compose_builds.rs` those of `build`, `compose_resources.rs` the volumes, networks, secrets and configs, and `compose_includes.rs` `extends` and `include`. `compose_config.rs` tests what `config` prints, and `compose_dry_run.rs` the options of `compose` itself. `compose_commands.rs` tests what `config`, `build` and `down` print, `compose_lifecycle.rs` the commands and options that create, replace and remove containers, `compose_scaling.rs` several containers for a service, `compose_waiting.rs` `up --wait`, `compose_watch.rs` `watch` and `up --watch`, and `compose_reports.rs` those that only look at them, such as `ps` and `logs`. Such a command goes into `Action::reports`, so that it also works with `-p` and without a file. Put the tests of a new command there or in a suite of its own.
 
 **Rules for `lifecycle.rs`:**
 

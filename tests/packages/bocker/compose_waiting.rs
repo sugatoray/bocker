@@ -1,4 +1,4 @@
-//! `compose up --wait` and `--wait-timeout`. The expected results are those
+//! `--wait` and `--wait-timeout` of `compose up` and `start`. The expected results are those
 //! of Docker 29.10.2 with Compose 5.8.1.
 
 mod stand_in;
@@ -154,4 +154,52 @@ fn wait_refuses_what_needs_an_attached_up() {
         "{messages}"
     );
     assert_eq!(running(&engine), "");
+}
+
+#[test]
+fn start_waits_too() {
+    let engine = project(&[]);
+    let check = second_time(&engine);
+    let services = [("web", "depends_on: [db]"), ("db", &check), ("other", SICK)];
+    write(&engine, &services);
+    let start = |more: &[&str]| compose(&engine, &[&["start", "--wait"], more].concat());
+    let (code, messages) = start(&["web"]);
+    assert_eq!(code, 1);
+    assert!(messages.contains("has no container to start"), "{messages}");
+
+    engine.ok(&["compose", "create"]);
+    // The services that the named ones depend on count, and no others do.
+    for timeout in ["30", "0", "-1"] {
+        let (code, messages) = start(&["--wait-timeout", timeout, "web"]);
+        assert_eq!(code, 0, "{messages}");
+        for name in ["shop-db-1", "shop-web-1"] {
+            let healthy = format!("Container {name} Healthy");
+            assert!(messages.contains(&healthy), "{messages}");
+        }
+    }
+    assert_eq!(running(&engine), "shop-db-1\nshop-web-1\n");
+    let (code, messages) = start(&[]);
+    assert_eq!(code, 1, "{messages}");
+    assert!(
+        messages.contains("container shop-other-1 is unhealthy"),
+        "{messages}"
+    );
+    engine.ok(&["compose", "down"]);
+
+    write(&engine, &[("web", SLOW)]);
+    engine.ok(&["compose", "create"]);
+    let (code, messages) = compose(&engine, &["--dry-run", "start", "--wait"]);
+    assert_eq!(code, 0, "{messages}");
+    assert!(
+        messages.ends_with("Container shop-web-1 Started\nContainer shop-web-1 Healthy\n"),
+        "{messages}"
+    );
+    assert_eq!(running(&engine), "");
+    let (code, messages) = start(&["--wait-timeout", "1"]);
+    assert_eq!(code, 1, "{messages}");
+    assert!(
+        messages.contains("application not healthy after 1s"),
+        "{messages}"
+    );
+    assert_eq!(running(&engine), "shop-web-1\n");
 }

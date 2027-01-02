@@ -12,6 +12,7 @@ use serde_yaml_ng::Value;
 use super::{
     build::BuildSpec,
     dependencies::Dependencies,
+    develop::Develop,
     interpolate::key_text,
     resources::{Content, Grant, Mount, ProjectNetwork, ProjectVolume},
     settings::{Deploy, Device, Logging, Pairs, Ulimit},
@@ -203,6 +204,8 @@ pub struct Service {
     pub deploy: Option<Deploy>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scale: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub develop: Option<Develop>,
 }
 
 /// A Compose value written as one string or a list of them.
