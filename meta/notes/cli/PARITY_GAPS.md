@@ -70,6 +70,7 @@ These stay until somebody needs them.
 | `compose ps --format 'table {{.ExitCode}}'` | The heading is `<no value>` | `EXIT CODE` | None |
 | `compose images --format json` | Also `LastTagTime` | Without it | None yet |
 | Labels of Compose containers | Also `image`, `version` and `depends_on` | Without them | None yet |
+| `yes \| head -n 1` in a container | Prints one line | Also prints “Broken pipe”, because the processes of a container ignore SIGPIPE. youki does that, so this needs a patch of youki | None yet |
 | `compose config --no-interpolate` | Some lists and maps stay as they are | The same values, some in the long form | None |
 | `compose --dry-run` | Two lines for each step, such as `Stopping` and `Stopped` | Only the result | [H5](#3-to-discuss) |
 | `top CONTAINER aux`, `top -o user` | Work | “unsupported” | 40.7 |

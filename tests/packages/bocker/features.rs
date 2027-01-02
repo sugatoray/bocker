@@ -5246,7 +5246,11 @@ fn init_forwards_signals_and_leaves_the_workload_default_ones() {
     // Nothing blocked or ignored is left over from the init, and the
     // workload leads its own process group. The workload reads its own state:
     // a shell blocks every signal for a moment whenever it starts a program.
-    let status = Command::new(&init)
+    let status = Command::new("sh")
+        // Ignored signals outlive the start of a program, so the workload
+        // would also ignore those that the caller of the init ignores.
+        .args(["-c", "trap '' HUP INT USR2; exec \"$0\" \"$@\""])
+        .arg(&init)
         .args(["--", "cat", "/proc/self/status", "/proc/self/stat"])
         .output()
         .unwrap();

@@ -6,7 +6,9 @@
 mod stand_in;
 
 use std::{
-    fs, thread,
+    fs,
+    process::Command,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -346,4 +348,37 @@ fn quiet_is_accepted_and_hides_the_pull() {
             assert!(result.stderr.is_empty(), "{result:?}");
         }
     }
+}
+
+/// A process hands the signals that it ignores down to the ones it starts, and
+/// a shell can't `trap` those. A script ignores SIGINT for what it starts with
+/// `&`, and nohup ignores SIGHUP.
+#[test]
+fn a_container_does_not_ignore_the_signals_that_the_caller_ignores() {
+    let engine = Engine::new();
+    let ignoring = |args: &[&str]| {
+        let bocker = engine.command(args);
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", "trap '' HUP INT USR2; exec \"$0\" \"$@\""])
+            .arg(bocker.get_program())
+            .args(bocker.get_args());
+        for (name, value) in bocker.get_envs() {
+            command.env(name, value.unwrap());
+        }
+        let result = command.output().unwrap();
+        assert!(result.status.success(), "{args:?}: {result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let script = "trap 'echo got it' HUP; trap 'echo got it' INT; trap 'echo got it' USR2; \
+                  kill -HUP $$; kill -INT $$; kill -USR2 $$";
+    ignoring(&[
+        "run", "-d", "--name", "box", "fixture", "/bin/sh", "-c", script,
+    ]);
+    engine.ok(&["wait", "box"]);
+    assert_eq!(engine.ok(&["logs", "box"]), "got it\n".repeat(3));
+
+    engine.start("idle");
+    let printed = ignoring(&["exec", "idle", "/bin/sh", "-c", script]);
+    assert_eq!(printed, "got it\n".repeat(3));
 }
