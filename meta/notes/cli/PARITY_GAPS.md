@@ -44,7 +44,6 @@ These are also by design, by the maintainer's answers:
 | `build` | `-q`, `--pull`, `--iidfile`, `--add-host`, `--shm-size`, `--ulimit`, `-f -`, and a context from stdin | 38.6 |
 | `pull`, `push` | `-a`, `-q`. `push` also `--platform` | 38.7 |
 | `load`, `save`, `image inspect`, `images` | `load -q`, `save --platform`, `image inspect --platform`, `images -a` | 38.7 |
-| `network create`, `network connect` | `create --ip-range`, `--aux-address` and `--ipam-opt`. `connect --gw-priority` | 38.8 |
 | `compose` | 20 commands and most options: see [Compose](#compose) | 39.x |
 | `images --tree` | The whole command option | 40.5 |
 | `manifest`, `commit` | `manifest inspect -v`, `manifest annotate --os-version` and `--os-features`, `commit --no-pause` | 40.8 |

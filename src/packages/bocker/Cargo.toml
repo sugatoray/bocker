@@ -75,6 +75,10 @@ name = "container_networks"
 path = "../../../tests/packages/bocker/container_networks.rs"
 
 [[test]]
+name = "network_options"
+path = "../../../tests/packages/bocker/network_options.rs"
+
+[[test]]
 name = "container_files"
 path = "../../../tests/packages/bocker/container_files.rs"
 

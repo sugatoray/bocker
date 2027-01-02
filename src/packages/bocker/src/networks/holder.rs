@@ -7,6 +7,7 @@
 //! per connection. It exits after a period with no attached containers.
 
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Read, Write},
@@ -60,6 +61,11 @@ pub struct Attachment {
     /// An internal network has no way out of the holder.
     #[serde(default)]
     pub internal: bool,
+    /// The network's name, and its priority as the way out.
+    #[serde(default)]
+    pub network: String,
+    #[serde(default)]
+    pub gw_priority: i64,
 }
 
 #[derive(Deserialize)]
@@ -113,6 +119,8 @@ struct Link {
     /// Lowercase, without a trailing dot.
     names: Vec<String>,
     internal: bool,
+    network: String,
+    gw_priority: i64,
 }
 
 impl Link {
@@ -141,7 +149,7 @@ fn check_network_id(network_id: &str) -> Result<()> {
 }
 
 /// The link for `endpoint` as the container's interface number `index`.
-fn link(container: &str, index: usize, endpoint: &Attachment, default_route: bool) -> Result<Link> {
+fn link(container: &str, index: usize, endpoint: &Attachment) -> Result<Link> {
     ensure!(is_hex(container, 12), "invalid container ID {container:?}");
     ensure!(index < 1000, "too many networks");
     check_network_id(&endpoint.network_id)?;
@@ -165,7 +173,7 @@ fn link(container: &str, index: usize, endpoint: &Attachment, default_route: boo
         address: endpoint.address,
         prefix_len: endpoint.prefix_len,
         gateway: endpoint.gateway,
-        default_route,
+        default_route: false,
         names: endpoint
             .names
             .iter()
@@ -173,22 +181,49 @@ fn link(container: &str, index: usize, endpoint: &Attachment, default_route: boo
             .filter(|name| !name.is_empty())
             .collect(),
         internal: endpoint.internal,
+        network: endpoint.network.clone(),
+        gw_priority: endpoint.gw_priority,
     })
 }
 
-/// Names and routes for a container's links. The first endpoint is the
-/// primary network and carries the default route, as in Docker, unless it is
-/// internal: then the first network with a way out does, if any.
+/// Marks the link that carries the default route, and returns it if that is
+/// a change. As in Docker, it is the one with the highest gateway priority,
+/// then the first by network name. An internal network has no way out, so it
+/// never is.
+fn choose_route(links: &mut [Link]) -> Option<Link> {
+    let chosen = links
+        .iter()
+        .enumerate()
+        .filter(|(_, link)| !link.internal)
+        // A Bocker from before the priorities sends no names: then the route
+        // stays where it is.
+        .min_by_key(|(_, link)| {
+            (
+                Reverse(link.gw_priority),
+                link.network.clone(),
+                !link.default_route,
+            )
+        })
+        .map(|(index, _)| index)?;
+    if links[chosen].default_route {
+        return None;
+    }
+    for (index, link) in links.iter_mut().enumerate() {
+        link.default_route = index == chosen;
+    }
+    Some(links[chosen].clone())
+}
+
+/// Names and routes for a container's links.
 fn plan(container: &str, endpoints: &[Attachment]) -> Result<Vec<Link>> {
     ensure!(is_hex(container, 12), "invalid container ID {container:?}");
     ensure!(!endpoints.is_empty(), "attach needs at least one network");
-    let routed = endpoints.iter().position(|endpoint| !endpoint.internal);
     let mut seen = BTreeSet::new();
-    endpoints
+    let mut links = endpoints
         .iter()
         .enumerate()
         .map(|(index, endpoint)| {
-            let link = link(container, index, endpoint, routed == Some(index))?;
+            let link = link(container, index, endpoint)?;
             ensure!(
                 seen.insert(link.bridge.clone()),
                 "network {} is listed twice",
@@ -196,7 +231,9 @@ fn plan(container: &str, endpoints: &[Attachment]) -> Result<Vec<Link>> {
             );
             Ok(link)
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    choose_route(&mut links);
+    Ok(links)
 }
 
 /// Whether `pid` lives in the network namespace `namespace` refers to.
@@ -288,6 +325,20 @@ fn configure(namespace: &File, links: &[Link]) -> Result<()> {
             }
         }
         Ok(())
+    })
+}
+
+/// Moves the default route to another of the member's links when the rule
+/// says so.
+fn reroute(member: &mut Member) -> Result<()> {
+    let Some(link) = choose_route(&mut member.links) else {
+        return Ok(());
+    };
+    in_namespace(&member.namespace, |socket| {
+        socket.run(
+            &netlink::default_route(link.gateway, netlink::index(&link.peer)?),
+            &format!("route through {}", link.gateway),
+        )
     })
 }
 
@@ -661,12 +712,15 @@ impl Holder {
                 member.links.iter().all(|link| link.peer != peer)
             })
             .unwrap();
-        let routed = !endpoint.internal && member.links.iter().all(|link| !link.default_route);
-        let new = link(container, index, endpoint, routed)?;
+        let new = link(container, index, endpoint)?;
         self.add_link(member, new.clone())?;
-        if let Err(error) = configure(&member.namespace, std::slice::from_ref(&new)) {
-            member.links.pop();
+        let wired =
+            configure(&member.namespace, std::slice::from_ref(&new)).and_then(|()| reroute(member));
+        if let Err(error) = wired {
+            member.links.retain(|link| link.peer != new.peer);
             self.remove_link(&new);
+            // Its route, if it had one, went with it.
+            let _ = reroute(member);
             return Err(error);
         }
         Ok(())
@@ -684,31 +738,9 @@ impl Holder {
                 format!("container {container} is not connected to network {network_id}")
             })?;
         let removed = member.links.remove(position);
-        // Its route went with the link; the lowest remaining one with a way
-        // out takes over.
-        let next = if removed.default_route {
-            member
-                .links
-                .iter_mut()
-                .find(|link| !link.internal)
-                .map(|link| {
-                    link.default_route = true;
-                    link.clone()
-                })
-        } else {
-            None
-        };
-        let namespace = member.namespace.try_clone()?;
         self.remove_link(&removed);
-        if let Some(next) = next {
-            in_namespace(&namespace, |socket| {
-                let index = netlink::index(&next.peer)?;
-                socket.run(
-                    &netlink::default_route(next.gateway, index),
-                    &format!("route through {}", next.gateway),
-                )
-            })?;
-        }
+        // Its route, if it had one, went with the link.
+        reroute(self.member(container)?)?;
         Ok(json!({"ok": true}))
     }
 
@@ -1183,6 +1215,8 @@ mod tests {
             gateway: Ipv4Addr::from(gateway),
             names: Vec::new(),
             internal: false,
+            network: String::new(),
+            gw_priority: 0,
         }
     }
 
@@ -1257,6 +1291,8 @@ mod tests {
                     default_route: true,
                     names: Vec::new(),
                     internal: false,
+                    network: String::new(),
+                    gw_priority: 0,
                 },
                 Link {
                     bridge: "bk-bbbbbbbbbbbb".into(),
@@ -1268,6 +1304,8 @@ mod tests {
                     default_route: false,
                     names: Vec::new(),
                     internal: false,
+                    network: String::new(),
+                    gw_priority: 0,
                 },
             ]
         );

@@ -447,6 +447,64 @@ fn a_running_member_is_connected_to_another_network_in_place() {
     );
 }
 
+/// Prints the interface of the default route whenever it changes.
+const ROUTE: &str = "import time
+last=None
+while True:
+    lines=[line.split() for line in open('/proc/net/route')]
+    now=next((line[0] for line in lines if line[1]=='00000000'), None)
+    if now and now!=last:
+        last=now; print('route', now, flush=True)
+    time.sleep(0.05)";
+
+#[test]
+fn the_gateway_priority_moves_the_default_route_and_survives_a_restart() {
+    let f = Fixture::new();
+    networks(&f);
+    f.ok(&[
+        "run",
+        "-d",
+        "--name",
+        "router",
+        "--network",
+        "app",
+        "fixture",
+        "/usr/bin/python3",
+        "-c",
+        ROUTE,
+    ]);
+    let last_route = |expected: &str| {
+        let logs = || f.ok(&["logs", "router"]);
+        assert!(
+            wait_until(Duration::from_secs(5), || logs()
+                .lines()
+                .last()
+                .is_some_and(|line| line == expected)),
+            "not {expected}: {}",
+            logs()
+        );
+    };
+    last_route("route eth0");
+    f.ok(&[
+        "network",
+        "connect",
+        "--gw-priority",
+        "1",
+        "other",
+        "router",
+    ]);
+    last_route("route eth1");
+
+    f.ok(&["stop", "router"]);
+    f.ok(&["network", "disconnect", "other", "router"]);
+    f.ok(&["start", "router"]);
+    last_route("route eth0");
+    f.ok(&["stop", "router"]);
+    f.ok(&["network", "connect", "--gw-priority=1", "other", "router"]);
+    f.ok(&["start", "router"]);
+    last_route("route eth1");
+}
+
 #[test]
 fn a_container_that_leaves_every_network_gets_its_own_namespaces_back() {
     let f = Fixture::new();

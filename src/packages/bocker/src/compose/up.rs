@@ -12,7 +12,7 @@ use super::{
     attached::{self, Interrupted},
     await_dependencies, ensure_networks, order,
 };
-use crate::{containers::Create, registry, store::Store};
+use crate::{containers::Create, networks::Joining, registry, store::Store};
 
 #[derive(Args)]
 pub struct Up {
@@ -258,12 +258,16 @@ impl Loaded {
             .into_iter()
             .skip(1)
             .try_for_each(|extra| {
-                let (aliases, ip) = if options.network_aliases.is_empty() {
-                    (Vec::new(), None)
+                let joining = if options.network_aliases.is_empty() {
+                    Joining::default()
                 } else {
-                    (extra.aliases, extra.ip)
+                    Joining {
+                        aliases: extra.aliases,
+                        ip: extra.ip,
+                        ..Joining::default()
+                    }
                 };
-                store.connect_network(&extra.network, &container, aliases, ip)
+                store.connect_network(&extra.network, &container, joining)
             });
         if joined.is_err() {
             let _ = store.remove(&container);

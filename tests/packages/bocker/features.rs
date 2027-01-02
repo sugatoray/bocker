@@ -2934,11 +2934,11 @@ fn network_create_list_inspect_remove_and_prune() {
         ),
         (
             vec!["--subnet", "10.30.0.0/24", "--gateway", "10.40.0.1", "x5"],
-            "is not in subnet",
+            "no matching subnet for gateway 10.40.0.1",
         ),
         (
             vec!["--gateway", "10.40.0.1", "x6"],
-            "gateway requires --subnet",
+            "every ip-range or gateway must have a corresponding subnet",
         ),
         (vec!["--subnet", "10.10.0.128/25", "x7"], "overlaps"),
         (vec!["bad/name"], "invalid network name"),
