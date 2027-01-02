@@ -459,6 +459,18 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 `lifecycle/compose.rs` is a module of this suite. It tests `compose up` (attached), `run`, `exec`, `stop` and `restart`.
 
+**The code of Compose**, in `src/compose/`:
+
+| File | What it has |
+| --- | --- |
+| `cli.rs` | The options and commands, and which function runs each one |
+| `project.rs` | Finds, reads and checks the files. `Loaded` is the project that a command gets |
+| `model.rs` | The types of the settings in a file |
+| `service.rs` | Turns a service into the options of a container, with its networks and volumes |
+| `config.rs`, `build.rs`, `up.rs`, `run.rs`, `lifecycle.rs`, `down.rs`, `ps.rs`, `logs.rs` | The commands. `build.rs` also has `pull`, `run.rs` has `exec`, and `lifecycle.rs` has `stop` and `restart` |
+
+`compose_commands.rs` tests what `config`, `build`, `ps`, `logs` and `down` print. Put the tests of a new command there or in a suite of its own.
+
 **Rules for `lifecycle.rs`:**
 
 - Run pruning checks in a disposable `BOCKER_HOME`.
@@ -499,7 +511,7 @@ Both suites are in `tests/packages/bocker/`. `features.rs` tests commands that n
 
 ### Suites with a runtime that runs commands
 
-`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs`, `network_options.rs`, `container_cleanup.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs` and `network_long_form.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
+`tests/packages/bocker/stand_in/mod.rs` is a small store for new suites, with a stand-in for youki. It runs a `/bin/sh` command on this computer, so a test can read its output, its environment and its exit status. Other containers run until they are stopped. `command_groups.rs`, `exec.rs`, `container_logs.rs`, `container_names.rs`, `namespaces.rs`, `run_options.rs`, `exit_statuses.rs`, `label_filters.rs`, `network_options.rs`, `container_cleanup.rs`, `devices_and_volumes.rs`, `mac_addresses.rs`, `log_options.rs`, `container_sys.rs`, `network_long_form.rs` and `compose_commands.rs` use it. To use it in a new suite, write `mod stand_in;`. `stand_in/api.rs` starts the Engine API on that store, and reads its answers.
 
 ### Stored output
 

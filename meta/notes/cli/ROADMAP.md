@@ -84,13 +84,13 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 
 | Item | What it does | Size | Files | Needs | Lane |
 | --- | --- | --- | --- | --- | --- |
-| **39.1** | Split `compose.rs` into the file model, the command line and each command, without a change in behavior | M | `compose.rs`, new `compose/model.rs`, `compose/cli.rs` | 38.3 | model |
-| **39.2** | Service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `deploy.resources` and about 30 others | L | `compose/model.rs`, new `compose/settings.rs`, `compose/up.rs` | 39.1 | model |
+| **39.1** | Split `compose.rs` into the file model, the command line and each command, without a change in behavior | M | `compose.rs`, new `compose/cli.rs`, `compose/model.rs`, `compose/project.rs`, `compose/service.rs` and a file for each command | 38.3 | model |
+| **39.2** | Service settings for everything that `run` can do: `labels`, `hostname`, `tmpfs`, `ulimits`, `logging`, `init`, `deploy.resources` and about 30 others | L | `compose/model.rs`, `compose/service.rs`, new `compose/settings.rs`, `compose/up.rs` | 39.1 | model |
 | **39.3** | The long form of `volumes`; `name`, `external` and `labels` of volumes and networks; `ipam`; `secrets` and `configs` from files and variables | L | `compose/model.rs`, new `compose/resources.rs` | 39.2 | model |
-| **39.4** | All `build` settings that `bocker build` has, and the options of `compose build` | M | New `compose/build.rs`, `compose/model.rs` | 39.3, 38.6 | model |
-| **39.5** | `start`, `create`, `kill`, `rm`, `pause`, `unpause`, and the missing options of `up`, `down`, `pull` and `run` | L | New `compose/lifecycle.rs`, `compose/up.rs`, `compose/run.rs` | 39.2 | lifecycle |
-| **39.6** | `ps` and `logs` as in Docker, with their options. `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait` | L | New `compose/ps.rs`, `compose/logs.rs`, `compose/report.rs` | 39.1, 37.3 | reports |
-| **39.7** | `config` prints only what is set, and has Docker's options. `--project-directory`, `--progress`, `--ansi`, `--parallel`, `--dry-run` | M | New `compose/config.rs`, `compose/cli.rs` | 39.1 | reports |
+| **39.4** | All `build` settings that `bocker build` has, and the options of `compose build` | M | `compose/build.rs`, `compose/model.rs` | 39.3, 38.6 | model |
+| **39.5** | `start`, `create`, `kill`, `rm`, `pause`, `unpause`, and the missing options of `up`, `down`, `pull` and `run` | L | `compose/lifecycle.rs`, `compose/down.rs`, `compose/build.rs`, `compose/up.rs`, `compose/run.rs` | 39.2 | lifecycle |
+| **39.6** | `ps` and `logs` as in Docker, with their options. `images`, `ls`, `port`, `top`, `stats`, `events`, `version`, `volumes`, `wait` | L | `compose/ps.rs`, `compose/logs.rs`, new `compose/report.rs` | 39.1, 37.3 | reports |
+| **39.7** | `config` prints only what is set, and has Docker's options. `--project-directory`, `--progress`, `--ansi`, `--parallel`, `--dry-run` | M | `compose/config.rs`, `compose/cli.rs` | 39.1 | reports |
 | **39.8** | `cp`, `export`, `commit`, `attach`, `push` | S | New `compose/files.rs` | 39.1 | files |
 | **39.9** | Compose `extends` and `include`, as in Docker's merge rules | M | `compose/merge.rs`, new `compose/include.rs`, `compose/model.rs` | 39.4 | model |
 | **39.10** | Compose scaling: `up --scale`, `scale`, the settings `scale` and `deploy.replicas`, and `--index` to choose one container. Containers get numbers, as in Docker. | L | `compose/up.rs`, `compose/lifecycle.rs`, `compose/run.rs`, `compose/ps.rs`, `compose/logs.rs`, `compose/files.rs`, new `compose/scale.rs` | 39.5 to 39.9 | lifecycle |
@@ -99,7 +99,7 @@ Sizes: **S** is up to about 300 changed lines with tests, **M** up to 800, and *
 
 - **At the same time, after 39.1:** 39.2, 39.6 and 39.8. After 39.2: 39.3 beside 39.5.
 - **One at a time:** 39.2, 39.3, 39.4, 39.9. Also 39.6, 39.7. Then, when all of these are done: 39.10, 39.11, 39.12.
-- **`compose/cli.rs`:** each item adds only the line of its command.
+- **`compose/cli.rs`:** each item adds only its command: in `Action`, in `execute`, and in `sees_all_services` if the command is about the containers there are, whatever their profiles.
 
 ## 0.40.0: the Engine API, the browser interface and the hard parts
 
